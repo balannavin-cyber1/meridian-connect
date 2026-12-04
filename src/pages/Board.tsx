@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { displayStatus as statusOf, statusWord, corridorDte0, CORRIDOR_DTE0_WORD, testOverride } from "@/lib/expiryStatus";
+import "@/lib/expiryStatus.selfcheck";
 import { useSearchParams } from "react-router-dom";
 import { useBoardRead } from "@/lib/read";
 import { SplitBar } from "@/components/board/SplitBar";
@@ -65,8 +67,8 @@ function Spark({ pts }: { pts: number[] }) {
   );
 }
 
-type CellProps = { id: string; label: string; value: React.ReactNode; color?: string; sub?: React.ReactNode; viz?: React.ReactNode; sel: string | null; onSel: (id: string) => void };
-function Cell({ id, label, value, color, sub, viz, sel, onSel }: CellProps) {
+type CellProps = { note?: string; id: string; label: string; value: React.ReactNode; color?: string; sub?: React.ReactNode; viz?: React.ReactNode; sel: string | null; onSel: (id: string) => void };
+function Cell({ id, label, value, color, sub, viz, sel, onSel, note }: CellProps) {
   const on = sel === id;
   return (
     <button onClick={() => onSel(id)} aria-pressed={on}
@@ -75,6 +77,7 @@ function Cell({ id, label, value, color, sub, viz, sel, onSel }: CellProps) {
       <div className="truncate text-[10px] font-medium uppercase tracking-[0.10em]" style={{ color: "var(--ink-3)" }}><Sym text={label} /></div>
       <div className="mt-1 truncate text-[20px] font-semibold leading-tight" style={{ fontFamily: "var(--font-plex-cond)", color: color ?? "var(--ink-1)" }}>{value}</div>
       <div className="mt-0.5 truncate text-[11px]" style={{ color: "var(--ink-2)" }}>{sub ?? "\u00a0"}</div>
+      {note && <div className="mt-1 text-[11px] leading-snug" style={{ color: "var(--ink-3)" }}>{note}</div>}
       {viz}
     </button>
   );
@@ -151,6 +154,10 @@ export default function Board() {
 
   // S6
   // Pin = gross pin (v_gex_pin_gross). Never falls back to the net ranking.
+  const grossStatus = statusOf(gp);
+  const bandStatus = statusOf(pinBandRow);
+  const corridorZero = corridorDte0(walls, dteS);
+  const override = testOverride();
   const pin = n(gp?.pin_strike), sh1 = n(gp?.pin_share), sh2 = n(gp?.runnerup_share);
   const lead = n(gp?.lead_share_pts), pinRunner = n(gp?.runnerup_strike);
   const pinTs: string | null = gp?.ts ?? null;
@@ -197,7 +204,7 @@ export default function Board() {
   const river = useGammaRiver(symbol).data ?? [];
   const painRows = useMaxPainRun(symbol, ladder?.runId ?? null).data ?? [];
 
-  const read = useBoardRead(symbol);
+  const read = useBoardRead(symbol, dteS);
 
   // ---------- ladder (Overview) ----------
   const step = symbol === "NIFTY" ? 50 : 100;
@@ -208,7 +215,7 @@ export default function Board() {
     ...(fVal != null ? [{ id: "flip", name: "FLIP", at: fVal, style: "dashed" as const }] : []),
     ...(cw != null && cState !== "UNDEFINED" ? [{ id: "callwall", name: "CALL OI WALL", at: cw, style: "solid" as const }] : []),
     ...(pw != null && cState !== "UNDEFINED" ? [{ id: "putwall", name: "PUT OI WALL", at: pw, style: "solid" as const }] : []),
-    ...(pin != null ? [{ id: "gconc", name: "PIN", at: pin, style: "dotted" as const }] : []),
+    ...(!grossStatus && pin != null ? [{ id: "gconc", name: "PIN", at: pin, style: "dotted" as const }] : []),
   ];
   const items: OverviewItem[] = [
     { id: "net", label: "Net Γ", sub: net != null ? `${net >= 0 ? "long γ" : "short γ"}${ratio != null ? ` · ${ratio.toFixed(2)} of gross` : ""}` : "",
@@ -217,7 +224,7 @@ export default function Board() {
     { id: "flip", label: "Flip", sub: fPct != null ? `${fPct >= 0 ? "+" : "−"}${Math.abs(fPct).toFixed(2)} % from spot · experimental` : "experimental",
       value: fVal != null ? num(fVal) : isAwaiting(flip) ? <Absent word={closedWord} /> : fStatus && flipAbsent[fStatus] ? <Absent word={flipAbsent[fStatus]} /> : <Absent word="no run" />,
       levelIds: ["flip"], caption: fVal != null ? `Flip at ${num(fVal)}, ${fPct! >= 0 ? "+" : "−"}${Math.abs(fPct!).toFixed(2)}% from spot (dashed rule).` : isAwaiting(flip) ? `Flip: ${closedWord}.` : `Flip: ${fStatus && flipAbsent[fStatus] ? flipAbsent[fStatus] : "no run"}.` },
-    { id: "corridor", label: "Corridor", sub: cState ? stateWord[cState] ?? cState.toLowerCase() : "",
+    { id: "corridor", label: "Corridor", note: corridorZero ? CORRIDOR_DTE0_WORD : undefined, sub: cState ? stateWord[cState] ?? cState.toLowerCase() : "",
       value: pw != null && cw != null && cState !== "UNDEFINED" ? `${num(pw)}–${num(cw)}` : <Absent word="corridor undefined" />,
       levelIds: ["callwall", "putwall"], caption: pw != null && cw != null ? `Put OI wall ${num(pw)} to call OI wall ${num(cw)}${widthPct != null ? `, ${widthPct.toFixed(2)}% wide` : ""}; spot is ${stateWord[cState ?? ""] ?? "—"}.` : "Corridor undefined." },
     { id: "pin", label: "Pin (gross γ)", sub: pinSub,
@@ -234,6 +241,14 @@ export default function Board() {
       caption: dteS != null ? `${dteS} trading session${dteS === 1 ? "" : "s"} to the front expiry.` : isAwaiting(iv) ? `Time to expiry: ${closedWord}.` : "No chain." },
   ];
 
+  for (const item of items) {
+    if (item.id === "pin" && grossStatus) {
+      item.value = <Absent word={statusWord(grossStatus)} />;
+      item.sub = "";
+      item.caption = `Pin not shown (${statusWord(grossStatus)})`;
+      item.levelIds = [];
+    }
+  }
   const C = { sel, onSel: setSel };
   const silhouette = (() => {
     const rs = ladder?.rows ?? []; if (!rs.length) return null;
@@ -340,6 +355,8 @@ export default function Board() {
   const pinHist = (usePinBoard(symbol).data ?? []) as any[];
   const rankAll = (useStrikeRankAll(symbol).data ?? []) as { strike: number; rank: number; share: number; cum: number | null; gex: number; side: string | null; ts: string }[];
   const pinLatest = pinHist.find((r) => r.is_latest) ?? pinHist[pinHist.length - 1] ?? null;
+  const netStatus = statusOf(pinLatest);
+  const rankingStatus = netStatus ?? grossStatus;
   const netPeak = n(pinLatest?.pin_leader_strike);
   const pinSession: string | null = pinLatest?.session_date_ist ?? null;
   const pinPrevSession = pinSession != null && session != null && pinSession !== session;
@@ -352,16 +369,17 @@ export default function Board() {
   const pinDist = pin != null && spot ? ((pin - spot) / spot) * 100 : null;
   const legacyPinRisk = n(g?.pin_risk_score);
   const stretches = (() => {
-    const out: { strike: number | null; from: string; to: string; cycles: number }[] = [];
+    const out: { strike: number | null; from: string; to: string; cycles: number; status?: string | null }[] = [];
     for (const r of pinHist) {
-      const k = n(r.pin_leader_strike);
+      const status = statusOf(r);
+      const k = status ? null : n(r.pin_leader_strike);
       const last = out[out.length - 1];
-      if (last && last.strike === k) { last.to = r.ts; last.cycles++; } else out.push({ strike: k, from: r.ts, to: r.ts, cycles: 1 });
+      if (last && ((last.status && status) || (!last.status && !status && last.strike === k))) { last.to = r.ts; last.cycles++; } else out.push({ strike: k, from: r.ts, to: r.ts, cycles: 1, status });
     }
     return out;
   })();
   const leaderChanges = Math.max(0, stretches.length - 1);
-  const pinRows = rankAll.length ? (ladder?.rows ?? []).map((lr) => {
+  const pinRows = !rankingStatus && rankAll.length ? (ladder?.rows ?? []).map((lr) => {
     const rk = rankAll.find((x) => x.strike === lr.strike);
     return rk ? { strike: lr.strike, value: rk.share, tint: rk.gex, faint: rk.rank > 10,
       readout: `#${rk.rank} · ${(rk.share * 100).toFixed(1)}%`, full: `#${rk.rank} · ${(rk.share * 100).toFixed(1)}% of |net γ| · ${rk.side?.toLowerCase() ?? "—"}` }
@@ -369,9 +387,9 @@ export default function Board() {
   }) : [];
   const pinLevels: Level[] = [
     ...(spot != null ? [{ id: "spot", name: "SPOT", at: spot, style: "spot" as const }] : []),
-    ...(pin != null ? [{ id: "gconc", name: "PIN #1", at: pin, style: "dotted" as const }] : []),
-    ...(netPeak != null && netPeak !== pin ? [{ id: "netpeak", name: "NET PEAK", at: netPeak, style: "dotted" as const }] : []),
-    ...(pinRunner != null && pinRunner !== pin ? [{ id: "runner", name: "#2", at: pinRunner, style: "dotted" as const }] : []),
+    ...(!grossStatus && !rankingStatus && pin != null ? [{ id: "gconc", name: "PIN #1", at: pin, style: "dotted" as const }] : []),
+    ...(!netStatus && netPeak != null && netPeak !== pin ? [{ id: "netpeak", name: "NET PEAK", at: netPeak, style: "dotted" as const }] : []),
+    ...(!grossStatus && !rankingStatus && pinRunner != null && pinRunner !== pin ? [{ id: "runner", name: "#2", at: pinRunner, style: "dotted" as const }] : []),
   ];
   const minsHeld = heldCycles != null ? heldCycles * 5 : null;
   const pinStateWord: Record<string, string> = { "NO PIN": "no pin", SHIFTING: "shifting", STABLE: "stable", LOCKED: "locked" };
@@ -385,7 +403,7 @@ export default function Board() {
     { id: "p_lead", label: "Lead", sub: "#1 − #2, band-gross share points",
       value: lead != null ? `${lead.toFixed(1)} pts` : <Absent word="no #2" />, levelIds: ["gconc", "runner"],
       caption: lead != null ? `#1 leads #2 by ${lead.toFixed(1)} share points (both outlined).` : "No lead without a runner-up." },
-    { id: "p_netpeak", label: "Net peak", sub: pinLatest ? [netRank1 != null && netPeak != null && Number(netRank1.strike) === netPeak && !pinPrevSession && netTopShare != null ? `${(netTopShare * 100).toFixed(1)} % of |net γ|` : null, pinLatest.ts ? istTime(pinLatest.ts) : null, netPeak != null && pin != null ? (netPeak === pin ? "= Pin" : "≠ Pin") : null].filter(Boolean).join(" · ") : "",
+    { id: "p_netpeak", label: "Net peak", sub: pinLatest ? [netRank1 != null && netPeak != null && Number(netRank1.strike) === netPeak && !pinPrevSession && netTopShare != null ? `${(netTopShare * 100).toFixed(1)} % of |net γ|` : null, pinLatest.ts ? istTime(pinLatest.ts) : null, !grossStatus && netPeak != null && pin != null ? (netPeak === pin ? "= Pin" : "≠ Pin") : null].filter(Boolean).join(" · ") : "",
       value: pinLatest ? (netPeak != null ? num(netPeak) : <Absent word="no history" />) : <Absent word="no history" />, levelIds: ["netpeak"],
       caption: netPeak != null ? `The net-gamma top strike is ${num(netPeak)}.` : "No net peak history yet." },
     { id: "p_state", label: "Net peak state", sub: pinLatest ? [minsHeld != null ? `held ${heldCycles} cycles · ${minsHeld} min` : null, pinPrevSession ? `session ${pinSession}` : null, pinLatest.reconciled_at ? "reconciled" : "live · unreconciled"].filter(Boolean).join(" · ") : "",
@@ -412,9 +430,10 @@ export default function Board() {
           <div className="mt-1 grid max-w-[420px] grid-cols-[auto_1fr_auto] gap-x-4 gap-y-0.5 text-[12px]">
             {stretches.slice(-12).map((st, i) => (
               <div key={i} className="contents">
+                {st.status ? <span className="col-span-3" style={{ color: "var(--ink-3)" }}>from {istTime(st.from)}: {statusWord(st.status)}</span> : <>
                 <span style={{ color: "var(--ink-1)" }}>{st.strike != null ? num(st.strike) : "—"}</span>
                 <span style={{ color: "var(--ink-3)" }}>{istTime(st.from)}–{istTime(st.to)}</span>
-                <span style={{ color: "var(--ink-2)" }}>{st.cycles} cyc</span>
+                <span style={{ color: "var(--ink-2)" }}>{st.cycles} cyc</span></>}
               </div>
             ))}
           </div>
@@ -423,6 +442,17 @@ export default function Board() {
     ...(legacyPinRisk != null ? [{ id: "p_legacy", label: "Legacy pin-risk score (unvalidated)", sub: "number only · no band (E-D4)", value: `${num(legacyPinRisk)}/100`, levelIds: [],
       caption: `The pre-parity pin-risk score reads ${num(legacyPinRisk)}/100; its 25/50/75 words were never measured.` }] : []),
   ];
+  for (const item of pinItems) {
+    const status = ["p_pin", "p_runner", "p_lead", "p_dist"].includes(item.id) ? grossStatus
+      : ["p_netpeak", "p_state", "p_conv", "p_today"].includes(item.id) ? netStatus
+      : item.id === "p_band" ? bandStatus : null;
+    if (status) {
+      item.value = <Absent word={statusWord(status)} />;
+      item.sub = "";
+      item.caption = `${["p_netpeak", "p_state", "p_conv", "p_today"].includes(item.id) ? "Net peak" : "Pin"} not shown (${statusWord(status)})`;
+      item.levelIds = [];
+    }
+  }
   const pinNote = pinHist.length ? `net peak state · ${pinPrevSession ? `previous session ${pinSession}` : "this session"} · front leg` : "net peak state · no history";
 
   // ---------- Flows tab (S92: L7/L8 — rulings S92-C, S92-E) ----------
@@ -584,6 +614,7 @@ export default function Board() {
 
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-4 px-3 py-4 md:px-5">
+      {override.active && <span className="inline-block rounded px-2 py-1 text-[11px] font-semibold" style={{ background: "var(--alert-bg)", color: "var(--alert-fg)" }}>TEST OVERRIDE</span>}
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-5 min-[1440px]:grid-flow-col min-[1440px]:auto-cols-fr min-[1440px]:grid-cols-none">
         <Cell id="dte" label="Symbol · Expiry" {...C}
           value={expiry ? `${expShort(expiry)}` : <Absent word="no expiry" />} sub={[symbol, s1sub].filter(Boolean).join(" · ")} />
@@ -606,7 +637,7 @@ export default function Board() {
           viz={fSpot != null ? <Track lo={fSpot * 0.97} hi={fSpot * 1.03} spot={fSpot}
             ticks={fVal != null ? [{ at: fVal, color: "var(--rule)", dashed: true }] : []} /> : undefined} />
 
-        <Cell id="corridor" label="Corridor" {...C}
+        <Cell id="corridor" label="Corridor" note={corridorZero ? CORRIDOR_DTE0_WORD : undefined} {...C}
           value={pw != null && cw != null && cState !== "UNDEFINED" ? `${num(pw)}–${num(cw)}` : <Absent word="corridor undefined" />}
           sub={cState ? [stateWord[cState] ?? cState.toLowerCase(), widthPct != null && cState !== "UNDEFINED" ? `${widthPct.toFixed(2)} % wide` : null, walls?.iv_fresh === false ? "IV stale" : null].filter(Boolean).join(" · ") : undefined}
           viz={pw != null && cw != null && wSpot != null && cState !== "UNDEFINED" ? (() => {
@@ -615,9 +646,9 @@ export default function Board() {
           })() : undefined} />
 
         <Cell id="pin" label="Pin (gross γ)" {...C}
-          value={pin != null ? num(pin) : <Absent word="no run" />}
-          sub={pin != null ? pinSub : undefined}
-          viz={sh1 != null ? (
+          value={grossStatus ? <Absent word={statusWord(grossStatus)} /> : pin != null ? num(pin) : <Absent word="no run" />}
+          sub={!grossStatus && pin != null ? pinSub : undefined}
+          viz={!grossStatus && sh1 != null ? (
             <div className="mt-2 space-y-0.5">
               <div className="h-1 w-full rounded-sm" style={{ background: "var(--rule)" }} />
               {sh2 != null && sh1 > 0 && <div className="h-1 rounded-sm" style={{ width: `${(sh2 / sh1) * 100}%`, background: "var(--ink-3)" }} />}
@@ -654,7 +685,8 @@ export default function Board() {
       </p>
 
       <LadderPanel symbol={symbol} step={step} rows={rows} spot={spot} straddle={strad} levels={levels}
-        pinBand={n(pinBandRow?.pin_lower) != null ? { lo: Number(pinBandRow.pin_lower), hi: Number(pinBandRow.pin_upper) } : null}
+        corridorDte0={corridorZero}
+        pinBand={!bandStatus && n(pinBandRow?.pin_lower) != null ? { lo: Number(pinBandRow.pin_lower), hi: Number(pinBandRow.pin_upper) } : null}
         corridor={pw != null && cw != null && cState !== "UNDEFINED" ? { lo: pw, hi: cw } : null}
         items={items} sel={sel} setSel={setSel} tab={tab} setTab={setTab}
         gammaItems={gammaItems} gammaLevels={gammaLevels} silhouette={silhouette}

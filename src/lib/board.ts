@@ -434,7 +434,7 @@ export function usePinBoard(s: Symbol) {
     queryKey: ["board", "pinboard", s], ...opts,
     queryFn: async () => {
       const { data, error } = await supabase.from("v_pin_board")
-        .select("symbol, expiry_date, session_date_ist, ts, is_latest, dte, spot, pin_leader_strike, gamma_at_pin, runnerup_share_ratio, top5_share, top5_share_n_ranks, conc_top1_share, conc_hhi, max_pain_strike, pin_state, pin_state_reason, held_for_cycles, conviction, conviction_reason, is_fresh, reconciled_at")
+        .select("symbol, expiry_date, session_date_ist, ts, is_latest, dte, spot, pin_leader_strike, gamma_at_pin, runnerup_share_ratio, top5_share, top5_share_n_ranks, conc_top1_share, conc_hhi, max_pain_strike, pin_state, pin_state_reason, held_for_cycles, conviction, conviction_reason, is_fresh, reconciled_at, expiry_status")
         .eq("symbol", s).order("ts", { ascending: true }).limit(500);
       if (error) throw error;
       return (data ?? []) as any[];

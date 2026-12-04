@@ -1,11 +1,12 @@
 // The read (D.4) — one factual sentence from bound values. Shared by Board and Home.
 import { useSpotPocket, useWalls, useRepricedFlip, useGrossPin, useGammaNow, useAbsExposure } from "./board";
+import { displayStatus as statusOf, statusWord, corridorDte0, CORRIDOR_DTE0_WORD } from "./expiryStatus";
 import type { Symbol } from "./queries";
 
 const num = (v: number, d = 0) => v.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
 const n = (v: any): number | null => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
 
-export function useBoardRead(symbol: Symbol): string | null {
+export function useBoardRead(symbol: Symbol, dte: number | null = null): string | null {
   const g = useGammaNow(symbol).data as any;
   const abs = useAbsExposure(symbol).data as any;
   const flip = useRepricedFlip(symbol).data as any;
@@ -16,7 +17,8 @@ export function useBoardRead(symbol: Symbol): string | null {
   const spot = n(g?.spot);
   if (spot == null) return null;
   const pw = n(walls?.put_wall), cw = n(walls?.call_wall), cState: string | null = walls?.corridor_state ?? null;
-  const pin = n(gp?.pin_strike);
+  const pinStatus = statusOf(gp);
+  const pin = pinStatus ? null : n(gp?.pin_strike);
   const fStatus: string | null = flip?.status ?? null;
   // S90 MV-2: distance from the displayed spot, not the L3 row's own spot.
   const fFlip = n(flip?.flip);
@@ -37,6 +39,8 @@ export function useBoardRead(symbol: Symbol): string | null {
       : `, ${wallDistancePct.toFixed(1)}% ${spot < wall ? "under" : "above"} the ${useCall ? "call" : "put"} OI wall at ${num(wall)}`;
     if (pin != null && pin === wall) out += ", which is also the gross-gamma pin";
   }
+  if (pinStatus) out += `. pin not shown (${statusWord(pinStatus)})`;
+  if (corridorDte0(walls, dte)) out += `. ${CORRIDOR_DTE0_WORD}`;
   if (fPct != null && fFlip != null) {
     out += `. Flip is ${fPct >= 0 ? "+" : "−"}${Math.abs(fPct).toFixed(2)}% away`;
     if (strad != null) out += `, ${Math.abs(fFlip - spot) <= strad ? "inside" : "outside"} the ±${num(strad)} the straddle is pricing by expiry`;

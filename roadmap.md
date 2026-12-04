@@ -7,3 +7,5 @@
 - [x] IV tab (term structure + smile)
 - [x] Pin / Flows tabs: S92 presentation pass (grouped bodies, hedge chart, 2×2 ratio grid)
 - [x] Pin / Flows polish: ruled names render exactly (∂Δ/∂t not ∂Δ/∂T, γ not Γ); tab numbers removed
+
+- [x] S109-H1A: expiry-status display safeguards, DTE-0 corridor labels and staging-only checks

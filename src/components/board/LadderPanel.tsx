@@ -5,12 +5,13 @@ import { StrikeLadder, type Level, type LadderRow } from "./StrikeLadder";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PinBody, FlowsBody, type Stretch } from "./PinFlowsBody";
 import { Sym } from "./Sym";
+import { CORRIDOR_DTE0_WORD } from "@/lib/expiryStatus";
 
 export const TABS = ["Overview", "Pin", "Gamma", "OI", "Flows", "IV"] as const;
 export type Tab = (typeof TABS)[number];
 type Mode = "near" | "all" | "full" | "custom";
 
-export type OverviewItem = { id: string; label: string; sub: string; value: React.ReactNode; caption: string; levelIds: string[]; priced?: boolean; extra?: React.ReactNode; ratio?: number | null; sub2?: string; badge?: string; badgeReason?: string; brick?: { now: number | null; pre: number | null; scale: number } };
+export type OverviewItem = { note?: string; id: string; label: string; sub: string; value: React.ReactNode; caption: string; levelIds: string[]; priced?: boolean; extra?: React.ReactNode; ratio?: number | null; sub2?: string; badge?: string; badgeReason?: string; brick?: { now: number | null; pre: number | null; scale: number } };
 
 const num = (v: number, d = 0) => v.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
 const sgn = (v: number, d = 1) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${num(Math.abs(v), d)}`;
@@ -69,6 +70,7 @@ type Props = {
   straddle: number | null;
   levels: Level[];
   pinBand: { lo: number; hi: number } | null;
+  corridorDte0?: boolean;
   corridor: { lo: number; hi: number } | null;
   items: OverviewItem[];
   sel: string | null;
@@ -249,8 +251,9 @@ export function LadderPanel(p: Props) {
                   <div className="min-w-0 flex-1">
                     <div className="text-[12px] font-medium" style={{ color: "var(--ink-1)" }}>{it.label}</div>
                     <div className="truncate text-[11px]" style={{ color: "var(--ink-3)" }}>{it.sub || "\u00a0"}</div>
+                    {it.note && <div className="mt-1 text-[11px] leading-snug" style={{ color: "var(--ink-3)" }}>{it.note}</div>}
                   </div>
-                  <div className="shrink-0 text-right text-[15px] font-semibold" style={{ fontFamily: "var(--font-plex-cond)" }}>{it.value}</div>
+                  <div className={`${typeof it.value === "string" ? "" : "max-w-[60%] "}shrink-0 text-right text-[15px] font-semibold`} style={{ fontFamily: "var(--font-plex-cond)" }}>{it.value}</div>
                 </button>
               );
             }) : (
@@ -313,7 +316,7 @@ export function LadderPanel(p: Props) {
             <span style={{ color: "var(--ink-3)" }}>{detail.unit}</span>
             <span className="ml-auto text-[10px]" style={{ color: "var(--ink-3)" }}>{detail.src}</span>
           </div>
-          <Slot k="What it is" v={detail.what} /><Slot k="How to read it" v={detail.how} />
+          <div><Slot k="What it is" v={detail.what} />{selItem?.id === "corridor" && p.corridorDte0 && <div className="mt-1 text-[11px]" style={{ color: "var(--ink-3)" }}>{CORRIDOR_DTE0_WORD}</div>}</div><Slot k="How to read it" v={detail.how} />
           <Slot k="Computed" v={detail.computed} /><Slot k="Scale" v={detail.scale} />
           {selItem?.extra && <div className="md:col-span-2">{selItem.extra}</div>}
           <Slot k="Caveat" v={detail.caveat} />

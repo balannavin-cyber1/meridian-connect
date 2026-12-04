@@ -10,6 +10,7 @@ import { Sparkline } from "@/components/primitives/Sparkline";
 import { Gauge } from "@/components/primitives/Gauge";
 import { IVSmile } from "@/components/primitives/IVSmile";
 import type { MvState } from "./state";
+import { displayStatus as statusOf, statusWord, testOverride } from "@/lib/expiryStatus";
 import { istTime, istDateOf } from "@/lib/board";
 
 /* --------------------------------------------------------- */
@@ -61,6 +62,7 @@ export function SnapshotStrip({ s }: { s: MvState }) {
 /* Key parameters strip (positioning summary tiles).         */
 /* --------------------------------------------------------- */
 export function KeyParametersSection({ s }: { s: MvState }) {
+  const pinStatus = statusOf(s.pin.data);
   const regimeMapped = s.regime ? REGIME_DISPLAY[s.regime] : null;
   const regimePill = regimeMapped
     ? { text: regimeMapped.label, bg: regimeMapped.bg, fg: regimeMapped.fg, sub: s.gammaZone ? `${regimeMapped.desc} · ${s.gammaZone} · legacy, unvalidated` : `${regimeMapped.desc} · legacy, unvalidated` }
@@ -69,6 +71,7 @@ export function KeyParametersSection({ s }: { s: MvState }) {
   return (
     <div>
       <SectionLabel>Key Parameters</SectionLabel>
+      {testOverride().active && <span className="inline-block rounded px-2 py-1 text-[11px] font-semibold" style={{ background: "var(--alert-bg)", color: "var(--alert-fg)" }}>TEST OVERRIDE</span>}
       <div className="flex flex-wrap gap-3">
         <Tile label="Regime" value="" pill={regimePill} sub={regimePill?.sub} badge={<LiveTag />} />
         <Tile label="Net Dealer γ"
@@ -86,8 +89,8 @@ export function KeyParametersSection({ s }: { s: MvState }) {
           sub={s.maxGammaStrike && s.spot
             ? `${fmtPct(((s.maxGammaStrike - s.spot) / s.spot) * 100)} from spot${s.peakGammaCr != null ? ` · pk ${fmtSigned(s.peakGammaCr)} Cr` : ""}` : "—"} />
         <Tile label="Pin Zone"
-          value={s.pin.data ? `${fmtNum(s.pin.data.pin_lower, { maximumFractionDigits: 0 })}–${fmtNum(s.pin.data.pin_upper, { maximumFractionDigits: 0 })}` : "—"}
-          sub={s.pin.data ? `pk ${fmtNum(s.pin.data.peak_pin_strike ?? s.pin.data.pin_strike, { maximumFractionDigits: 0 })}${s.pin.data.n_strikes != null ? ` · n=${s.pin.data.n_strikes}` : ""}${s.pin.data.tau_used != null ? ` · τ${s.pin.data.tau_used}` : ""}` : "—"} />
+          value={!pinStatus && s.pin.data ? `${fmtNum(s.pin.data.pin_lower, { maximumFractionDigits: 0 })}–${fmtNum(s.pin.data.pin_upper, { maximumFractionDigits: 0 })}` : "—"}
+          sub={pinStatus ? statusWord(pinStatus) : s.pin.data ? `pk ${fmtNum(s.pin.data.peak_pin_strike ?? s.pin.data.pin_strike, { maximumFractionDigits: 0 })}${s.pin.data.n_strikes != null ? ` · n=${s.pin.data.n_strikes}` : ""}${s.pin.data.tau_used != null ? ` · τ${s.pin.data.tau_used}` : ""}` : "—"} />
         <Tile label="Accel Zone"
           value={s.accel.data ? `${fmtNum(s.accel.data.accel_lower, { maximumFractionDigits: 0 })}–${fmtNum(s.accel.data.accel_upper, { maximumFractionDigits: 0 })}` : "—"}
           sub={s.accel.data ? "active in window" : "none in window"} />

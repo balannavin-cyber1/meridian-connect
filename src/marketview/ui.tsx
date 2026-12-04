@@ -1,5 +1,6 @@
 // Marketview shared UI atoms, helpers, and design tokens.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { displayStatus as statusOf } from "@/lib/expiryStatus";
 import type { StraddleBucket } from "@/lib/queries";
 
 export const MV = {
@@ -198,7 +199,7 @@ export function HeroChart({
 }: {
   spot: number;
   bars: { strike: number; gex_cr: number }[];
-  pin: { pin_lower: number; pin_upper: number } | null;
+  pin: { pin_lower: number; pin_upper: number; expiry_status?: string | null } | null;
   accel: { accel_lower: number; accel_upper: number } | null;
   step: number;
   resetKey: number;
@@ -318,7 +319,7 @@ export function HeroChart({
           })}
         </>
       )}
-      {pin && <rect x={x(pin.pin_lower)} y={padT} width={Math.max(2, x(pin.pin_upper) - x(pin.pin_lower))} height={chartH} fill={MV.greenLine} opacity={0.07} />}
+      {pin && !statusOf(pin) && <rect x={x(pin.pin_lower)} y={padT} width={Math.max(2, x(pin.pin_upper) - x(pin.pin_lower))} height={chartH} fill={MV.greenLine} opacity={0.07} />}
       {accel && <rect x={x(accel.accel_lower)} y={padT} width={Math.max(2, x(accel.accel_upper) - x(accel.accel_lower))} height={chartH} fill={MV.redLine} opacity={0.07} />}
       <line x1={padL} x2={W - padR} y1={midY} y2={midY} stroke={MV.border} strokeWidth="0.5" />
       {bars.map((b) => {

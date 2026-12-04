@@ -2,6 +2,7 @@
 import type { OverviewItem } from "./LadderPanel";
 import { Sym } from "./Sym";
 import { BrickBar } from "./Brick";
+import { statusWord } from "@/lib/expiryStatus";
 
 type Sel = { sel: string | null; setSel: (id: string) => void };
 const num = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 0 });
@@ -34,7 +35,7 @@ const Group = ({ title, children }: { title: string; children: React.ReactNode }
   </div>
 );
 
-export type Stretch = { strike: number | null; from: string; to: string; cycles: number };
+export type Stretch = { strike: number | null; from: string; to: string; cycles: number; status?: string | null };
 
 export function PinBody({ items, sel, setSel, stretches }: Sel & { items: OverviewItem[]; stretches: Stretch[] }) {
   const by = (id: string) => items.find((i) => i.id === id);
@@ -85,11 +86,11 @@ export function PinBody({ items, sel, setSel, stretches }: Sel & { items: Overvi
               {stretches.map((s, i) => {
                 const cur = i === stretches.length - 1;
                 return (
-                  <div key={i} title={`${s.strike != null ? num(s.strike) : "—"} · ${s.cycles} cyc`}
+                  <div key={i} title={s.status ? `from ${new Date(s.from).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}: ${statusWord(s.status)}` : `${s.strike != null ? num(s.strike) : "—"} · ${s.cycles} cyc`}
                     className="flex min-w-[2px] items-center justify-center overflow-hidden text-[9px]"
                     style={{ width: `${(s.cycles / total) * 100}%`, background: i % 2 ? "var(--line-2)" : "var(--axis)", color: "var(--ink-1)", ...cond,
                       outline: cur && todayOn ? "1.5px solid var(--sel)" : undefined, outlineOffset: -1.5 }}>
-                    {(s.cycles / total) > 0.08 && s.strike != null ? num(s.strike) : ""}
+                    {!s.status && (s.cycles / total) > 0.08 && s.strike != null ? num(s.strike) : ""}
                   </div>
                 );
               })}

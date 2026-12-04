@@ -7,6 +7,7 @@ import {
   useLiveSpot, istTime,
 } from "@/lib/board";
 import { useBoardRead } from "@/lib/read";
+import { displayStatus as statusOf, statusWord, corridorDte0, CORRIDOR_DTE0_WORD, testOverride } from "@/lib/expiryStatus";
 import { SplitBar } from "@/components/board/SplitBar";
 
 const n = (v: any): number | null => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -104,7 +105,6 @@ export default function Home() {
   const term = (Array.isArray(termRaw) ? termRaw : []) as any[];
   const nextOpen = useNextOpen().data ?? null;
   const ctx = useDailyContext(symbol).data;
-  const read = useBoardRead(symbol);
 
   const spot = n(g?.spot);  // γ-run spot: every board figure is measured against it (MV-2)
   const live = useLiveSpot(symbol).data ?? null;  // S90: headline = live 1-min spot, with its time
@@ -114,6 +114,7 @@ export default function Home() {
   const openRef = og?.open ?? og?.preOpen ?? null;
   const gap = openRef != null && prevClose != null ? ((openRef - prevClose) / prevClose) * 100 : null;
   const dteS = n(iv?.dte_sessions);
+  const read = useBoardRead(symbol, dteS);
   const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
   const leftWord = g?.expiry_date === today ? "EXPIRY TODAY" : dteS != null ? `${dteS} SESSION${dteS === 1 ? "" : "S"} LEFT` : null;
 
@@ -127,6 +128,9 @@ export default function Home() {
   const flipWord: Record<string, string> = { NO_CROSSING: "no flip in grid", SKIPPED_EXPIRY: "skipped · expiry day", UNMEASURABLE_R: "carry unmeasurable" };
   const netTop = n(rank.find((r) => r.strike_rank === 1)?.share_of_abs);
   const sh1 = n(gp?.pin_share), sh2 = n(gp?.runnerup_share), pin = n(gp?.pin_strike), lead = n(gp?.lead_share_pts);
+  const pinStatus = statusOf(gp);
+  const corridorZero = corridorDte0(walls, dteS);
+  const override = testOverride();
   const net = n(abs?.net_gex_cr_1pct), gross = n(abs?.abs_gex_cr_1pct);
   const mps = n(mp?.max_pain_strike);
   const f1 = flows.find((r) => Math.abs(Number(r.spot_pct) + 0.01) < 1e-6), f2 = flows.find((r) => Math.abs(Number(r.spot_pct) - 0.01) < 1e-6);
@@ -135,24 +139,24 @@ export default function Home() {
 
   const cards: CardDef[] = [
     { key: 1, tab: "Overview", sel: "s5", q: "What kind of day, and where are the edges?",
-      answer: cState === "UNDEFINED" || pw == null || cw == null ? <Absent word="corridor undefined" /> :
-        <>corridor {num(pw)}–{num(cw)} · {fPct != null ? `flip ${pctS(fPct)}` : flipAwait ? <Absent word={closedWord} /> : flipWord[flip?.status] ?? "no flip run"} (experimental)</>,
+      answer: <>{cState === "UNDEFINED" || pw == null || cw == null ? <Absent word="corridor undefined" /> :
+        <>corridor {num(pw)}–{num(cw)} · {fPct != null ? `flip ${pctS(fPct)}` : flipAwait ? <Absent word={closedWord} /> : flipWord[flip?.status] ?? "no flip run"} (experimental)</>}{corridorZero && <span className="mt-1 block text-[11px] font-normal leading-snug" style={{ color: "var(--ink-3)" }}>{CORRIDOR_DTE0_WORD}</span>}</>,
       pic: spot != null ? <TrackPic spot={spot} ticks={[
         ...(pw != null && cw != null && cState !== "UNDEFINED" ? [{ at: 0, color: "", span: [pw, cw] as [number, number] }, { at: pw, color: "var(--put)" }, { at: cw, color: "var(--call)" }] : []),
         ...(fv != null ? [{ at: fv, color: "var(--rule)", dashed: true }] : []),
       ]} /> : null },
     { key: 2, tab: "Pin", sel: "s6", q: "How settled is the centre?",
-      answer: sh1 == null ? <Absent word="no run" /> :
-        <>{num(pin!)} holds {(sh1 * 100).toFixed(1)} % of band gross{lead != null ? ` · lead ${lead.toFixed(1)} pts` : ""}</>,
-      pic: sh1 != null ? <BarsPic a={sh1} b={sh2} /> : null },
+      answer: pinStatus ? <Absent word={`pin not shown (${statusWord(pinStatus)})`} /> : sh1 == null || pin == null ? <Absent word="no run" /> :
+        <>{num(pin)} holds {(sh1 * 100).toFixed(1)} % of band gross{lead != null ? ` · lead ${lead.toFixed(1)} pts` : ""}</>,
+      pic: !pinStatus && sh1 != null ? <BarsPic a={sh1} b={sh2} /> : null },
     { key: 3, tab: "Gamma", sel: "s3", q: "Can I trust single strikes?",
       answer: net == null || !gross ? <Absent word="no run" /> :
         <>net/gross {(net / gross).toFixed(2)}{netTop != null ? ` · top strike ${(netTop * 100).toFixed(1)} % of |net γ|` : ""}</>,
       pic: net != null && gross ? <div className="flex h-14 w-[220px] max-w-full items-center"><SplitBar net={net} gross={gross} className="h-3" /></div> : null },
     { key: 4, tab: "OI", sel: "s6", q: "What does open interest show?",
       answer: mps == null ? <Absent word="no max pain" /> :
-        <>max pain {num(mps)}{pin != null ? ` · pin ${num(pin)} (gross) · ${sgn(mps - pin, 0)}` : ""}</>,
-      pic: spot != null && mps != null ? <TrackPic spot={spot} ticks={[{ at: mps, color: "var(--put)" }, ...(pin != null ? [{ at: pin, color: "var(--rule)" }] : [])]} /> : null },
+        <>max pain {num(mps)}{pinStatus ? ` · pin not shown (${statusWord(pinStatus)})` : pin != null ? ` · pin ${num(pin)} (gross) · ${sgn(mps - pin, 0)}` : ""}</>,
+      pic: spot != null && mps != null ? <TrackPic spot={spot} ticks={[{ at: mps, color: "var(--put)" }, ...(!pinStatus && pin != null ? [{ at: pin, color: "var(--rule)" }] : [])]} /> : null },
     { key: 5, tab: "Flows", sel: "s3", q: "What would dealers trade if spot moves?",
       answer: !f1 || !f2 ? <Absent word="no flow sim" /> :
         <>−1 %: {f1.direction} {num(Math.abs(Number(f1.flow_cr)))} Cr · +1 %: {f2.direction} {num(Math.abs(Number(f2.flow_cr)))} Cr · legacy, unvalidated</>,
@@ -186,6 +190,7 @@ export default function Home() {
 
   return (
     <div className="mx-auto w-full max-w-[1280px] space-y-8 px-4 py-6 md:px-8 md:py-10">
+      {override.active && <span className="inline-block rounded px-2 py-1 text-[11px] font-semibold" style={{ background: "var(--alert-bg)", color: "var(--alert-fg)" }}>TEST OVERRIDE</span>}
       {/* Masthead + read */}
       <section className="grid gap-6 lg:grid-cols-[auto_1fr] lg:items-end">
         <div className="min-w-0">
@@ -223,7 +228,7 @@ export default function Home() {
               <span className="text-[13px] font-semibold uppercase tracking-[0.1em]" style={{ color: "var(--ink-1)" }}>{c.tab}</span>
             </div>
             <div className="mt-2 text-[13px]" style={{ color: "var(--ink-2)" }}>{c.q}</div>
-            <div className="mt-2 truncate text-[14px] font-medium" style={{ color: "var(--ink-1)" }}>{c.answer}</div>
+            <div className="mt-2 text-[14px] font-medium" style={{ color: "var(--ink-1)" }}>{c.answer}</div>
             <div className="mt-3 hidden h-14 md:block">{c.pic}</div>
           </button>
         ))}
