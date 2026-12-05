@@ -52,7 +52,7 @@ const vectors: [unknown, string | null, string][] = [
     if (shortWord(value) !== expected) throw new Error(`Short status failed: ${value}`);
     passed++;
   }
-  const row = { window_kind: "FULL_DAY_SIGMA", put_wall: 24000, call_wall: 25000, corridor_state: "INSIDE", move_to_stop_points: null };
+  const row = { window_kind: "FULL_DAY_SIGMA", put_wall: 24000, call_wall: 25000, corridor_state: "INSIDE", move_to_stop_points: null, move_status: null };
   const late = displayWalls(row, testOverride("/staging/", "?xw=UNAVAILABLE&xms=LATE_EXPIRY"));
   if (late?.move_status !== "LATE_EXPIRY" || late?.put_wall !== null || late?.call_wall !== null) throw new Error("Staging late-expiry override failed");
   passed++;
