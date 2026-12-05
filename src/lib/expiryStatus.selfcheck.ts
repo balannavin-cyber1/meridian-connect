@@ -37,6 +37,7 @@ const vectors: [unknown, string | null, string][] = [
     }
   }
   const reasons: [unknown, string][] = [
+    ["LATE_EXPIRY", "within 30 minutes of the stop"],
     ["POST_STOP", "contract stopped"], ["NO_FORWARD", "no forward from the quotes"],
     ["NO_USABLE_QUOTE", "no usable quote at the money"], ["STRIKE_FAR", "no strike near the forward"],
     ["WINDOW_EMPTY", "no open interest inside the window"], ["WINDOW_UNSTABLE", "walls change within the quoted spread"],
@@ -52,6 +53,14 @@ const vectors: [unknown, string | null, string][] = [
     passed++;
   }
   const row = { window_kind: "FULL_DAY_SIGMA", put_wall: 24000, call_wall: 25000, corridor_state: "INSIDE", move_to_stop_points: null };
+  const late = displayWalls(row, testOverride("/staging/", "?xw=UNAVAILABLE&xms=LATE_EXPIRY"));
+  if (late?.move_status !== "LATE_EXPIRY" || late?.put_wall !== null || late?.call_wall !== null) throw new Error("Staging late-expiry override failed");
+  passed++;
+  for (const base of ["/", "/production/", "/staging"]) {
+    const override = testOverride(base, "?xw=UNAVAILABLE&xms=LATE_EXPIRY");
+    if (override.active || override.moveStatus !== null || displayWalls(row, override) !== row) throw new Error("Late-expiry override escaped staging");
+    passed++;
+  }
   const unavailable = displayWalls(row, testOverride("/staging/", "?xw=UNAVAILABLE&xms=POST_STOP"));
   if (unavailable?.put_wall !== null || unavailable?.call_wall !== null || unavailable?.corridor_state !== "UNDEFINED" || unavailable?.move_status !== "POST_STOP" || row.put_wall !== 24000) throw new Error("Unavailable display override failed or mutated source");
   passed++;

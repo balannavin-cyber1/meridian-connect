@@ -5,6 +5,7 @@ const WINDOW_KINDS = ["FULL_DAY_SIGMA", "MOVE_TO_STOP", "UNAVAILABLE"] as const;
 type WindowKind = (typeof WINDOW_KINDS)[number];
 type WallsRow = { window_kind?: unknown; move_to_stop_points?: unknown; move_status?: unknown; put_wall?: unknown; call_wall?: unknown; corridor_state?: unknown; dte?: unknown };
 const MOVE_REASONS: Record<string, string> = {
+  LATE_EXPIRY: "within 30 minutes of the stop",
   POST_STOP: "contract stopped", NO_FORWARD: "no forward from the quotes",
   NO_USABLE_QUOTE: "no usable quote at the money", STRIKE_FAR: "no strike near the forward",
   WINDOW_EMPTY: "no open interest inside the window", WINDOW_UNSTABLE: "walls change within the quoted spread",
