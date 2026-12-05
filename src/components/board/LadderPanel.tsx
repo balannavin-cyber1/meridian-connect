@@ -5,7 +5,7 @@ import { StrikeLadder, type Level, type LadderRow } from "./StrikeLadder";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PinBody, FlowsBody, type Stretch } from "./PinFlowsBody";
 import { Sym } from "./Sym";
-import { CORRIDOR_DTE0_WORD } from "@/lib/expiryStatus";
+import { statusWord } from "@/lib/expiryStatus";
 
 export const TABS = ["Overview", "Pin", "Gamma", "OI", "Flows", "IV"] as const;
 export type Tab = (typeof TABS)[number];
@@ -70,7 +70,8 @@ type Props = {
   straddle: number | null;
   levels: Level[];
   pinBand: { lo: number; hi: number } | null;
-  corridorDte0?: boolean;
+  corridorNote?: string;
+  pinRankingStatus?: string | null;
   corridor: { lo: number; hi: number } | null;
   items: OverviewItem[];
   sel: string | null;
@@ -265,6 +266,9 @@ export function LadderPanel(p: Props) {
 
           {/* Ladder */}
           <div className="order-1 min-w-0 lg:order-2">
+            {isPin && p.pinRankingStatus ? (
+              <div className="flex min-h-[320px] items-center justify-center text-center text-[13px]" style={{ color: "var(--ink-3)" }}>Net gamma ranking not shown: {statusWord(p.pinRankingStatus)}</div>
+            ) : <>
             <div className="mb-1 grid grid-cols-[60px_10px_1fr_10px_64px] text-[9px] uppercase tracking-[0.08em]" style={{ color: "var(--ink-3)" }}>
               <div className="text-right pr-2">strike</div><div /><div className="text-center"><Sym text={isOI ? "← PUT OI · CALL OI →" : isPin ? "Net γ share by strike · % of |net γ| →" : isFlows ? "← negative · positive →" : layered ? "← amplifying · dampening →" : ""} /></div><div />
               <div className="pl-2 text-right"><Sym text={isOI ? "TOTAL OI" : isPin ? "rank · share" : isFlows ? "Cr" : layered ? "net γ" : ""} /></div>
@@ -285,8 +289,9 @@ export function LadderPanel(p: Props) {
             ) : (
               <span className="inline-block rounded border border-dashed px-1.5 py-0.5 text-[12px]" style={{ borderColor: "var(--line-2)", color: "var(--ink-3)" }}>no run</span>
             )}
+            </>}
             {/* Legend */}
-            {layered && (
+            {layered && !(isPin && p.pinRankingStatus) && (
               <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px]" style={{ color: "var(--ink-3)" }}>
                  {isPin ? <><Sw c="var(--cool)" l="dampening strike" /><Sw c="var(--warm)" l="amplifying strike" /><Sw c="color-mix(in srgb, var(--cool) 25%, transparent)" l="rank > 10 (faint)" /><Sw c="color-mix(in srgb, var(--cool) 55%, transparent)" l="pin band" /><Rl s="2px solid var(--ink-1)" l="spot" /><Rl s="1px dotted var(--rule)" l="PIN / #2 / NET PEAK" /></>
                  : isFlows ? <><Sw c="var(--cool)" l="positive" /><Sw c="var(--warm)" l="negative" /><Rl s="2px solid var(--ink-1)" l="spot" /><Rl s="1px dashed var(--rule)" l="flip (L3)" /></>
@@ -300,9 +305,9 @@ export function LadderPanel(p: Props) {
                  </>}
               </div>
             )}
-            <p className="mt-3 min-h-[20px] text-[13px]" style={{ color: hoverText ? "var(--ink-2)" : "var(--ink-1)" }}>
+            {!(isPin && p.pinRankingStatus) && <p className="mt-3 min-h-[20px] text-[13px]" style={{ color: hoverText ? "var(--ink-2)" : "var(--ink-1)" }}>
               {hoverText ?? selItem?.caption ?? ""}
-            </p>
+            </p>}
           </div>
         </div>
       </div>
@@ -316,7 +321,7 @@ export function LadderPanel(p: Props) {
             <span style={{ color: "var(--ink-3)" }}>{detail.unit}</span>
             <span className="ml-auto text-[10px]" style={{ color: "var(--ink-3)" }}>{detail.src}</span>
           </div>
-          <div><Slot k="What it is" v={detail.what} />{selItem?.id === "corridor" && p.corridorDte0 && <div className="mt-1 text-[11px]" style={{ color: "var(--ink-3)" }}>{CORRIDOR_DTE0_WORD}</div>}</div><Slot k="How to read it" v={detail.how} />
+          <div><Slot k="What it is" v={detail.what} />{selItem?.id === "corridor" && p.corridorNote && <div className="mt-1 text-[11px]" style={{ color: "var(--ink-3)" }}>{p.corridorNote}</div>}</div><Slot k="How to read it" v={detail.how} />
           <Slot k="Computed" v={detail.computed} /><Slot k="Scale" v={detail.scale} />
           {selItem?.extra && <div className="md:col-span-2">{selItem.extra}</div>}
           <Slot k="Caveat" v={detail.caveat} />

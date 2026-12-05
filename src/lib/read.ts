@@ -1,6 +1,6 @@
 // The read (D.4) — one factual sentence from bound values. Shared by Board and Home.
 import { useSpotPocket, useWalls, useRepricedFlip, useGrossPin, useGammaNow, useAbsExposure } from "./board";
-import { displayStatus as statusOf, statusWord, corridorDte0, CORRIDOR_DTE0_WORD } from "./expiryStatus";
+import { displayStatus as statusOf, shortWord, corridorDte0, CORRIDOR_DTE0_SENTENCE, displayWalls, windowKindOf, moveReason, corridorNote } from "./expiryStatus";
 import type { Symbol } from "./queries";
 
 const num = (v: number, d = 0) => v.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -10,7 +10,7 @@ export function useBoardRead(symbol: Symbol, dte: number | null = null): string 
   const g = useGammaNow(symbol).data as any;
   const abs = useAbsExposure(symbol).data as any;
   const flip = useRepricedFlip(symbol).data as any;
-  const walls = useWalls(symbol).data as any;
+  const walls = displayWalls(useWalls(symbol).data as any);
   const gp = useGrossPin(symbol).data as any;
   const pocket = useSpotPocket(symbol).data;
 
@@ -39,8 +39,10 @@ export function useBoardRead(symbol: Symbol, dte: number | null = null): string 
       : `, ${wallDistancePct.toFixed(1)}% ${spot < wall ? "under" : "above"} the ${useCall ? "call" : "put"} OI wall at ${num(wall)}`;
     if (pin != null && pin === wall) out += ", which is also the gross-gamma pin";
   }
-  if (pinStatus) out += `. pin not shown (${statusWord(pinStatus)})`;
-  if (corridorDte0(walls, dte)) out += `. ${CORRIDOR_DTE0_WORD}`;
+  if (pinStatus) out += `. pin not shown (${shortWord(pinStatus)})`;
+  if (windowKindOf(walls) === "UNAVAILABLE") out += `. window unavailable: ${moveReason(walls?.move_status)}`;
+  else if (corridorDte0(walls, dte)) out += `. ${CORRIDOR_DTE0_SENTENCE}`;
+  else if (windowKindOf(walls) === "MOVE_TO_STOP") out += `. ${corridorNote(walls, dte)}`;
   if (fPct != null && fFlip != null) {
     out += `. Flip is ${fPct >= 0 ? "+" : "−"}${Math.abs(fPct).toFixed(2)}% away`;
     if (strad != null) out += `, ${Math.abs(fFlip - spot) <= strad ? "inside" : "outside"} the ±${num(strad)} the straddle is pricing by expiry`;

@@ -7,7 +7,7 @@ import {
   useLiveSpot, istTime,
 } from "@/lib/board";
 import { useBoardRead } from "@/lib/read";
-import { displayStatus as statusOf, statusWord, corridorDte0, CORRIDOR_DTE0_WORD, testOverride } from "@/lib/expiryStatus";
+import { displayStatus as statusOf, shortWord, corridorNote, displayWalls, windowKindOf, moveReason, testOverride } from "@/lib/expiryStatus";
 import { SplitBar } from "@/components/board/SplitBar";
 
 const n = (v: any): number | null => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -93,7 +93,7 @@ export default function Home() {
   const g = useGammaNow(symbol).data as any;
   const abs = useAbsExposure(symbol).data as any;
   const flip = useRepricedFlip(symbol).data as any;
-  const walls = useWalls(symbol).data as any;
+  const walls = displayWalls(useWalls(symbol).data as any);
   const rank = (useStrikeRank(symbol).data ?? []) as any[];
   const gp = useGrossPin(symbol).data as any;
   const iv = useIvFront(symbol).data as any;
@@ -129,7 +129,8 @@ export default function Home() {
   const netTop = n(rank.find((r) => r.strike_rank === 1)?.share_of_abs);
   const sh1 = n(gp?.pin_share), sh2 = n(gp?.runnerup_share), pin = n(gp?.pin_strike), lead = n(gp?.lead_share_pts);
   const pinStatus = statusOf(gp);
-  const corridorZero = corridorDte0(walls, dteS);
+  const windowNote = corridorNote(walls, dteS);
+  const corridorAbsent = windowKindOf(walls) === "UNAVAILABLE" ? `window unavailable: ${moveReason(walls?.move_status)}` : "corridor undefined";
   const override = testOverride();
   const net = n(abs?.net_gex_cr_1pct), gross = n(abs?.abs_gex_cr_1pct);
   const mps = n(mp?.max_pain_strike);
@@ -139,14 +140,14 @@ export default function Home() {
 
   const cards: CardDef[] = [
     { key: 1, tab: "Overview", sel: "s5", q: "What kind of day, and where are the edges?",
-      answer: <>{cState === "UNDEFINED" || pw == null || cw == null ? <Absent word="corridor undefined" /> :
-        <>corridor {num(pw)}–{num(cw)} · {fPct != null ? `flip ${pctS(fPct)}` : flipAwait ? <Absent word={closedWord} /> : flipWord[flip?.status] ?? "no flip run"} (experimental)</>}{corridorZero && <span className="mt-1 block text-[11px] font-normal leading-snug" style={{ color: "var(--ink-3)" }}>{CORRIDOR_DTE0_WORD}</span>}</>,
+      answer: <>{cState === "UNDEFINED" || pw == null || cw == null ? <Absent word={corridorAbsent} /> :
+        <>corridor {num(pw)}–{num(cw)} · {fPct != null ? `flip ${pctS(fPct)}` : flipAwait ? <Absent word={closedWord} /> : flipWord[flip?.status] ?? "no flip run"} (experimental)</>}{windowNote && <span className="mt-1 block text-[11px] font-normal leading-snug" style={{ color: "var(--ink-3)" }}>{windowNote}</span>}</>,
       pic: spot != null ? <TrackPic spot={spot} ticks={[
         ...(pw != null && cw != null && cState !== "UNDEFINED" ? [{ at: 0, color: "", span: [pw, cw] as [number, number] }, { at: pw, color: "var(--put)" }, { at: cw, color: "var(--call)" }] : []),
         ...(fv != null ? [{ at: fv, color: "var(--rule)", dashed: true }] : []),
       ]} /> : null },
     { key: 2, tab: "Pin", sel: "s6", q: "How settled is the centre?",
-      answer: pinStatus ? <Absent word={`pin not shown (${statusWord(pinStatus)})`} /> : sh1 == null || pin == null ? <Absent word="no run" /> :
+      answer: pinStatus ? <Absent word={`pin not shown (${shortWord(pinStatus)})`} /> : sh1 == null || pin == null ? <Absent word="no run" /> :
         <>{num(pin)} holds {(sh1 * 100).toFixed(1)} % of band gross{lead != null ? ` · lead ${lead.toFixed(1)} pts` : ""}</>,
       pic: !pinStatus && sh1 != null ? <BarsPic a={sh1} b={sh2} /> : null },
     { key: 3, tab: "Gamma", sel: "s3", q: "Can I trust single strikes?",
@@ -155,7 +156,7 @@ export default function Home() {
       pic: net != null && gross ? <div className="flex h-14 w-[220px] max-w-full items-center"><SplitBar net={net} gross={gross} className="h-3" /></div> : null },
     { key: 4, tab: "OI", sel: "s6", q: "What does open interest show?",
       answer: mps == null ? <Absent word="no max pain" /> :
-        <>max pain {num(mps)}{pinStatus ? ` · pin not shown (${statusWord(pinStatus)})` : pin != null ? ` · pin ${num(pin)} (gross) · ${sgn(mps - pin, 0)}` : ""}</>,
+        <>max pain {num(mps)}{pinStatus ? ` · pin not shown (${shortWord(pinStatus)})` : pin != null ? ` · pin ${num(pin)} (gross) · ${sgn(mps - pin, 0)}` : ""}</>,
       pic: spot != null && mps != null ? <TrackPic spot={spot} ticks={[{ at: mps, color: "var(--put)" }, ...(!pinStatus && pin != null ? [{ at: pin, color: "var(--rule)" }] : [])]} /> : null },
     { key: 5, tab: "Flows", sel: "s3", q: "What would dealers trade if spot moves?",
       answer: !f1 || !f2 ? <Absent word="no flow sim" /> :

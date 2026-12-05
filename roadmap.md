@@ -9,3 +9,4 @@
 - [x] Pin / Flows polish: ruled names render exactly (∂Δ/∂t not ∂Δ/∂T, γ not Γ); tab numbers removed
 
 - [x] S109-H1A: expiry-status display safeguards, DTE-0 corridor labels and staging-only checks
+- [x] S109-H1B: window-kind corridor displays, pin ranking suppression, sentence wording and staging-only checks

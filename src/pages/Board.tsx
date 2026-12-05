@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { displayStatus as statusOf, statusWord, corridorDte0, CORRIDOR_DTE0_WORD, testOverride } from "@/lib/expiryStatus";
+import { displayStatus as statusOf, statusWord, shortWord, corridorNote, displayWalls, windowKindOf, moveReason, testOverride } from "@/lib/expiryStatus";
 import "@/lib/expiryStatus.selfcheck";
 import { useSearchParams } from "react-router-dom";
 import { useBoardRead } from "@/lib/read";
@@ -75,7 +75,7 @@ function Cell({ id, label, value, color, sub, viz, sel, onSel, note }: CellProps
       className="min-w-0 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-[var(--s2)]"
       style={{ background: on ? "var(--s-sel-row)" : "var(--s1)", border: `1px solid ${on ? "var(--sel)" : "var(--line)"}` }}>
       <div className="truncate text-[10px] font-medium uppercase tracking-[0.10em]" style={{ color: "var(--ink-3)" }}><Sym text={label} /></div>
-      <div className="mt-1 truncate text-[20px] font-semibold leading-tight" style={{ fontFamily: "var(--font-plex-cond)", color: color ?? "var(--ink-1)" }}>{value}</div>
+      <div className={`mt-1 ${id === "corridor" && typeof value !== "string" ? "whitespace-normal break-words" : "truncate"} text-[20px] font-semibold leading-tight`} style={{ fontFamily: "var(--font-plex-cond)", color: color ?? "var(--ink-1)" }}>{value}</div>
       <div className="mt-0.5 truncate text-[11px]" style={{ color: "var(--ink-2)" }}>{sub ?? "\u00a0"}</div>
       {note && <div className="mt-1 text-[11px] leading-snug" style={{ color: "var(--ink-3)" }}>{note}</div>}
       {viz}
@@ -105,7 +105,7 @@ export default function Board() {
   const g = useGammaNow(symbol).data as any;
   const abs = useAbsExposure(symbol).data as any;
   const flip = useRepricedFlip(symbol).data as any;
-  const walls = useWalls(symbol).data as any;
+  const walls = displayWalls(useWalls(symbol).data as any);
   const rank = (useStrikeRank(symbol).data ?? []) as any[];
   const gp = useGrossPin(symbol).data as any;
   const iv = useIvFront(symbol).data as any;
@@ -156,7 +156,9 @@ export default function Board() {
   // Pin = gross pin (v_gex_pin_gross). Never falls back to the net ranking.
   const grossStatus = statusOf(gp);
   const bandStatus = statusOf(pinBandRow);
-  const corridorZero = corridorDte0(walls, dteS);
+  const windowKind = windowKindOf(walls);
+  const windowNote = corridorNote(walls, dteS);
+  const corridorAbsent = windowKind === "UNAVAILABLE" ? `window unavailable: ${moveReason(walls?.move_status)}` : "corridor undefined";
   const override = testOverride();
   const pin = n(gp?.pin_strike), sh1 = n(gp?.pin_share), sh2 = n(gp?.runnerup_share);
   const lead = n(gp?.lead_share_pts), pinRunner = n(gp?.runnerup_strike);
@@ -224,9 +226,9 @@ export default function Board() {
     { id: "flip", label: "Flip", sub: fPct != null ? `${fPct >= 0 ? "+" : "−"}${Math.abs(fPct).toFixed(2)} % from spot · experimental` : "experimental",
       value: fVal != null ? num(fVal) : isAwaiting(flip) ? <Absent word={closedWord} /> : fStatus && flipAbsent[fStatus] ? <Absent word={flipAbsent[fStatus]} /> : <Absent word="no run" />,
       levelIds: ["flip"], caption: fVal != null ? `Flip at ${num(fVal)}, ${fPct! >= 0 ? "+" : "−"}${Math.abs(fPct!).toFixed(2)}% from spot (dashed rule).` : isAwaiting(flip) ? `Flip: ${closedWord}.` : `Flip: ${fStatus && flipAbsent[fStatus] ? flipAbsent[fStatus] : "no run"}.` },
-    { id: "corridor", label: "Corridor", note: corridorZero ? CORRIDOR_DTE0_WORD : undefined, sub: cState ? stateWord[cState] ?? cState.toLowerCase() : "",
-      value: pw != null && cw != null && cState !== "UNDEFINED" ? `${num(pw)}–${num(cw)}` : <Absent word="corridor undefined" />,
-      levelIds: ["callwall", "putwall"], caption: pw != null && cw != null ? `Put OI wall ${num(pw)} to call OI wall ${num(cw)}${widthPct != null ? `, ${widthPct.toFixed(2)}% wide` : ""}; spot is ${stateWord[cState ?? ""] ?? "—"}.` : "Corridor undefined." },
+    { id: "corridor", label: "Corridor", note: windowNote, sub: windowKind === "UNAVAILABLE" ? "" : cState ? stateWord[cState] ?? cState.toLowerCase() : "",
+      value: pw != null && cw != null && cState !== "UNDEFINED" ? `${num(pw)}–${num(cw)}` : <Absent word={corridorAbsent} />,
+      levelIds: ["callwall", "putwall"], caption: pw != null && cw != null ? `Put OI wall ${num(pw)} to call OI wall ${num(cw)}${widthPct != null ? `, ${widthPct.toFixed(2)}% wide` : ""}; spot is ${stateWord[cState ?? ""] ?? "—"}.` : windowKind === "UNAVAILABLE" ? `${corridorAbsent}.` : "Corridor undefined." },
     { id: "pin", label: "Pin (gross γ)", sub: pinSub,
       value: pin != null ? num(pin) : <Absent word="no run" />, levelIds: ["gconc"],
       caption: pin != null ? `${num(pin)} carries the largest gross gamma within 5 % of spot${sh1 != null ? `, ${(sh1 * 100).toFixed(1)}% of that band` : ""} (dotted rule).` : "No gross pin for this run." },
@@ -245,7 +247,7 @@ export default function Board() {
     if (item.id === "pin" && grossStatus) {
       item.value = <Absent word={statusWord(grossStatus)} />;
       item.sub = "";
-      item.caption = `Pin not shown (${statusWord(grossStatus)})`;
+      item.caption = `Pin not shown (${shortWord(grossStatus)})`;
       item.levelIds = [];
     }
   }
@@ -449,7 +451,7 @@ export default function Board() {
     if (status) {
       item.value = <Absent word={statusWord(status)} />;
       item.sub = "";
-      item.caption = `${["p_netpeak", "p_state", "p_conv", "p_today"].includes(item.id) ? "Net peak" : "Pin"} not shown (${statusWord(status)})`;
+      item.caption = `${["p_netpeak", "p_state", "p_conv", "p_today"].includes(item.id) ? "Net peak" : "Pin"} not shown (${shortWord(status)})`;
       item.levelIds = [];
     }
   }
@@ -637,9 +639,9 @@ export default function Board() {
           viz={fSpot != null ? <Track lo={fSpot * 0.97} hi={fSpot * 1.03} spot={fSpot}
             ticks={fVal != null ? [{ at: fVal, color: "var(--rule)", dashed: true }] : []} /> : undefined} />
 
-        <Cell id="corridor" label="Corridor" note={corridorZero ? CORRIDOR_DTE0_WORD : undefined} {...C}
-          value={pw != null && cw != null && cState !== "UNDEFINED" ? `${num(pw)}–${num(cw)}` : <Absent word="corridor undefined" />}
-          sub={cState ? [stateWord[cState] ?? cState.toLowerCase(), widthPct != null && cState !== "UNDEFINED" ? `${widthPct.toFixed(2)} % wide` : null, walls?.iv_fresh === false ? "IV stale" : null].filter(Boolean).join(" · ") : undefined}
+        <Cell id="corridor" label="Corridor" note={windowNote} {...C}
+          value={pw != null && cw != null && cState !== "UNDEFINED" ? `${num(pw)}–${num(cw)}` : <Absent word={corridorAbsent} />}
+          sub={windowKind === "UNAVAILABLE" ? undefined : cState ? [stateWord[cState] ?? cState.toLowerCase(), widthPct != null && cState !== "UNDEFINED" ? `${widthPct.toFixed(2)} % wide` : null, walls?.iv_fresh === false ? "IV stale" : null].filter(Boolean).join(" · ") : undefined}
           viz={pw != null && cw != null && wSpot != null && cState !== "UNDEFINED" ? (() => {
             const lo = Math.min(pw, wSpot), hi = Math.max(cw, wSpot), pad = (hi - lo) * 0.08 || 1;
             return <Track lo={lo - pad} hi={hi + pad} spot={wSpot} ticks={[{ at: pw, color: "var(--put)" }, { at: cw, color: "var(--call)" }]} />;
@@ -685,14 +687,14 @@ export default function Board() {
       </p>
 
       <LadderPanel symbol={symbol} step={step} rows={rows} spot={spot} straddle={strad} levels={levels}
-        corridorDte0={corridorZero}
+        corridorNote={windowNote}
         pinBand={!bandStatus && n(pinBandRow?.pin_lower) != null ? { lo: Number(pinBandRow.pin_lower), hi: Number(pinBandRow.pin_upper) } : null}
         corridor={pw != null && cw != null && cState !== "UNDEFINED" ? { lo: pw, hi: cw } : null}
         items={items} sel={sel} setSel={setSel} tab={tab} setTab={setTab}
         gammaItems={gammaItems} gammaLevels={gammaLevels} silhouette={silhouette}
         oiRows={oiRows} oiItems={oiItems} oiLevels={oiLevels} painCurve={painCurve} oiDeltaNote={oiDeltaNote}
         river={<GammaRiver days={river} />} ivPanel={<IVPanel data={ivTab} />}
-        pinItems={pinItems} pinRows={pinRows} pinLevels={pinLevels} pinNote={pinNote} pinStretches={stretches}
+        pinRankingStatus={rankingStatus} pinItems={pinItems} pinRows={pinRows} pinLevels={pinLevels} pinNote={pinNote} pinStretches={stretches}
         flowItems={flowItems} flowRows={flowRows} flowLevels={flowLevels} flowsBadge={flowsBadge} flowsNote={flowsNote} flowsTop={flowChart} />
     </div>
   );
