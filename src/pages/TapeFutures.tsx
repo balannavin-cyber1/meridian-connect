@@ -5,6 +5,7 @@ import { tapeGet, TapeError } from "@/lib/tapeFetch";
 import {
   DASH, num, plain, signed, pctOf, classDisplay, prevOfficialText, basisDisplay,
   rollText, srcText, nowLabel, closedContractText, dayDeltaDisplay, dayClassDisplay, ddMon,
+  heldComparisonText,
 } from "@/lib/futoiStates";
 import { isHeld } from "@/lib/reservedDays";
 import { Card, hhmm } from "@/pages/TapeFlowBook";
@@ -96,13 +97,14 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function Minute({ r }: { r: Row }) {
+function Minute({ symbol, r }: { symbol: MSymbol; r: Row }) {
   const gap = r.src === "gap";
   const held = r.direction_held === true;
   const oi = (v: unknown) => (gap ? "gap" : plain(v, 0, " contracts"));
   const dOi = (v: unknown) => (gap ? "gap" : signed(v, 0, " contracts"));
   const tone = (v: unknown) => (gap ? "var(--ink-3)" : oiTone(v));
-  const prev = prevOfficialText(r.prev_official_state, r.held_reason, r.direction_held);
+  const comparisonHeld = heldComparisonText(symbol, r.prev_official_date);
+  const prev = comparisonHeld ?? prevOfficialText(r.prev_official_state, r.held_reason, r.direction_held);
   const prevDate = typeof r.prev_official_date === "string" ? `vs ${r.prev_official_date}` : undefined;
   const tags = [nowLabel(r.post_close), srcText(r.src)].filter(Boolean);
   const closed = closedContractText(r.includes_closed_contract);
@@ -120,7 +122,7 @@ function Minute({ r }: { r: Row }) {
         {prev == null
           ? <Line k="ΔF since previous official close" v={dOi(r.d_f_prev_official)} color={tone(r.d_f_prev_official)}
               sub={gap ? prevDate : `· ${signed(pctOf(r.d_f_prev_official, r.f_prev_official), 2, " %")}${prevDate ? ` · ${prevDate}` : ""}`} />
-          : <Line k="ΔF since previous official close" v={prev} sub={held ? undefined : prevDate} />}
+          : <Line k="ΔF since previous official close" v={prev} sub={comparisonHeld || held ? undefined : prevDate} />}
       </Group>
       <Group title="Class">
         <Line k="15 min" v={cls(r.class_15)} />
@@ -147,27 +149,27 @@ const dateText = (v: unknown) => (typeof v === "string" && v ? v.slice(0, 10) : 
 function Day({ symbol, row }: { symbol: MSymbol; row: Row | null }) {
   if (!row) return <div className="text-[12px]" style={{ color: "var(--ink-2)" }}>no official figure</div>;
   const ok = row.day_state === "ok";
-  // the previous session's own price is not shown when that session is reserved
-  const prevHeld = typeof row.prev_date === "string" && isHeld(symbol, row.prev_date);
+  // Neither a held session's price nor a comparison derived from it may be shown.
+  const comparisonHeld = heldComparisonText(symbol, row.prev_date);
   return (
     <>
       <div className="text-[11px]" style={{ ...mono, color: "var(--ink-2)" }}>official session {ddMon(row.trade_date)}</div>
       <Group title="Open interest">
         <Line k="F · total positions" v={plain(row.f_contracts, 0, " contracts")} />
         <Line k="F1 · near month" v={plain(row.f1_contracts, 0, " contracts")} />
-        <Line k="ΔF from the previous session" v={dayDeltaDisplay(row.day_state, row.d_f)} color={ok ? oiTone(row.d_f) : undefined}
-          sub={ok && num(row.d_f) != null ? `· ${signed(row.d_f_pct, 2, " %")}` : undefined} />
+        <Line k="ΔF from the previous session" v={comparisonHeld ?? dayDeltaDisplay(row.day_state, row.d_f)} color={!comparisonHeld && ok ? oiTone(row.d_f) : undefined}
+          sub={!comparisonHeld && ok && num(row.d_f) != null ? `· ${signed(row.d_f_pct, 2, " %")}` : undefined} />
         <Line k="previous session" v={dateText(row.prev_date)} />
         <Line k="contracts listed" v={plain(row.n_contracts, 0)} />
       </Group>
       <Group title="Class">
-        <Line k="day" v={dayClassDisplay(row.day_class, row.day_state)} />
+        <Line k="day" v={comparisonHeld ?? dayClassDisplay(row.day_class, row.day_state)} />
       </Group>
       <Group title="Near month">
         <Line k="near contract expiry" v={dateText(row.near_expiry)} />
         <Line k="official close" v={plain(row.near_close, 2, " pts")} />
-        <Line k="same contract, previous close" v={prevHeld ? "held for the expiry study" : plain(row.near_prev_close, 2, " pts")} />
-        <Line k="near price change" v={signed(row.d_p, 2, " pts")} />
+        <Line k="same contract, previous close" v={comparisonHeld ?? plain(row.near_prev_close, 2, " pts")} />
+        <Line k="near price change" v={comparisonHeld ?? signed(row.d_p, 2, " pts")} />
       </Group>
       <Group title="Roll">
         <Line k="roll share" v={rollText(row.in_roll_week, row.roll_share)} />
@@ -190,7 +192,7 @@ export function FuturesBlocks({ data }: { data: Futures[] | undefined }) {
               : f.mode === "error" ? <div className="text-[12px]" style={{ color: "var(--ink-2)" }}>futures request failed · {f.msg}</div>
               : f.mode === "held" ? <HeldGap day={f.day} />
               : f.mode === "day" ? <Day symbol={s} row={f.row} />
-              : <Minute r={f.now} />}
+              : <Minute symbol={s} r={f.now} />}
           </Card>
         );
       })}

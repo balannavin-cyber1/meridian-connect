@@ -1,5 +1,13 @@
 // Futures-block display text — pure: every named state maps to its words here.
 // No I/O, no clock. NULL is a named absence ("–"), never 0.
+import { isHeld } from "./reservedDays";
+
+/** A free day's comparison must not disclose a reserved index-day. */
+export function heldComparisonText(symbol: "NIFTY" | "SENSEX", previousDate: unknown): string | null {
+  return typeof previousDate === "string" && isHeld(symbol, previousDate)
+    ? "comparison with a held day: held for the expiry study"
+    : null;
+}
 
 export const DASH = "–";
 
@@ -133,4 +141,5 @@ export const FUTOI_FNS: Record<string, (...a: unknown[]) => unknown> = {
   pctOf, classText, classStateText, classDisplay, prevOfficialText,
   basisDisplay, rollText, srcText, nowLabel, closedContractText, rawDeltaNote,
   dayStateText, dayDeltaDisplay, dayClassDisplay, ddMon,
+  heldComparisonText: (symbol, date) => heldComparisonText(symbol as "NIFTY" | "SENSEX", date),
 };

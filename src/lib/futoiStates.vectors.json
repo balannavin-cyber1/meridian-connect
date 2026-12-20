@@ -57,5 +57,9 @@
 {"id":56,"fn":"dayClassDisplay","args":[null,"expiry_settled"],"expected":"after expiry; not comparable"},
 {"id":57,"fn":"dayClassDisplay","args":[null,"ok"],"expected":"–"},
 {"id":58,"fn":"ddMon","args":["2026-12-11"],"expected":"11 Dec"},
-{"id":59,"fn":"ddMon","args":[null],"expected":"–"}
+{"id":59,"fn":"ddMon","args":[null],"expected":"–"},
+{"id":60,"note":"End-of-day: SENSEX free 2026-12-18, held previous 2026-12-17","fn":"heldComparisonText","args":["SENSEX","2026-12-17"],"expected":"comparison with a held day: held for the expiry study"},
+{"id":61,"note":"Minute: SENSEX free 2026-12-18, held previous official 2026-12-17","fn":"heldComparisonText","args":["SENSEX","2026-12-17"],"expected":"comparison with a held day: held for the expiry study"},
+{"id":62,"note":"End-of-day: SENSEX free 2026-12-14, free previous 2026-12-11; show figures","fn":"heldComparisonText","args":["SENSEX","2026-12-11"],"expected":null},
+{"id":63,"note":"Minute: SENSEX free 2026-12-14, free previous official 2026-12-11; show figures","fn":"heldComparisonText","args":["SENSEX","2026-12-11"],"expected":null}
 ]}
