@@ -31,6 +31,22 @@ export function signed(v: unknown, d = 0, unit = ""): string {
   return x == null ? DASH : `${x > 0 ? "+" : x < 0 ? "−" : ""}${fmt(Math.abs(x), d)}${unit}`;
 }
 
+/** Feed balance is a ratio, not a quantity; keep its two decimal places. */
+export function balanceDisplay(v: unknown): string {
+  const x = num(v);
+  return x == null ? DASH : x.toFixed(2);
+}
+
+/** Compare the first and last timed non-NULL spots from the same session. */
+export function spotSinceOpen(rows: { ts?: unknown; spot?: unknown }[]): string {
+  const spots = rows.filter((r) => num(r.spot) != null && typeof r.ts === "string" && Number.isFinite(Date.parse(r.ts)))
+    .sort((a, b) => Date.parse(String(a.ts)) - Date.parse(String(b.ts)));
+  if (!spots.length) return "no spot";
+  const last = spots[spots.length - 1];
+  const time = new Date(String(last.ts)).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false });
+  return `${signed(num(last.spot)! - num(spots[0].spot)!, 2, " pts")} (to ${time})`;
+}
+
 /** 100 × change ÷ base; NULL or a zero base in → null. */
 export function pctOf(change: unknown, base: unknown): number | null {
   const c = num(change), b = num(base);
@@ -142,4 +158,6 @@ export const FUTOI_FNS: Record<string, (...a: unknown[]) => unknown> = {
   basisDisplay, rollText, srcText, nowLabel, closedContractText, rawDeltaNote,
   dayStateText, dayDeltaDisplay, dayClassDisplay, ddMon,
   heldComparisonText: (symbol, date) => heldComparisonText(symbol as "NIFTY" | "SENSEX", date),
+  balanceDisplay,
+  spotSinceOpen: (rows) => spotSinceOpen(rows as { ts?: unknown; spot?: unknown }[]),
 };

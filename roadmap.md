@@ -13,3 +13,4 @@
 - [x] /tape operator view: side-by-side row, tape at the walls, futures blocks, collapsed Details, newest-run rule
 - [x] /tape prompt 2: reserved index-days held fail-closed in every block; end-of-day futures fields named
 - [x] /tape: mask futures comparisons with held index-days; verify both blocks and free-day comparisons
+- [x] /tape: ratio precision, feed quantity units, wall absence/reason and last non-NULL session spot display

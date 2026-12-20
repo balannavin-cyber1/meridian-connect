@@ -7,6 +7,7 @@ import {
 import { pinGate, pinSign, pinReadout, type PinGateOut } from "@/lib/tapePin";
 import { newestRun } from "@/lib/newestRun";
 import { isHeld } from "@/lib/reservedDays";
+import { balanceDisplay } from "@/lib/futoiStates";
 
 type Row = Record<string, unknown>;
 type Src = { rows: Row[] | null; err: string | null; missing: string[] };
@@ -225,15 +226,16 @@ function WallCard({ side, cell, prevK, cycles }: { side: WallSide; cell: Cell | 
         <div className="mt-1 text-[11px]" style={{ color: "var(--ink-2)" }}>wall moved from {n(prevK)}</div>
       )}
       <div className="mt-2 flex flex-wrap gap-1.5">{flag(cell.flags.C, "T1 flow burst")}{flag(cell.flags.N, "T3 offers thinning")}</div>
-      <div className="mt-2 grid gap-0.5">
-        {val("oi_last", n(row?.oi_last, 0, " contracts"))}
-        {val("OI build (15 min)", build == null ? "no value" : n(build, 0, " contracts"))}
+      {!row ? <div className="mt-2 text-[12px]" style={{ color: "var(--ink-3)" }}>no tape row for this strike at this mark</div> : <div className="mt-2 grid gap-0.5">
+        {val("oi_last", n(row?.oi_last, 0, " units (feed quantity)"))}
+        {val("OI build (15 min)", build == null ? "no value" : n(build, 0, " units (feed quantity)"))}
         {val("resting_imb", n(row?.resting_imb, 2))}
-        {val("balance_5", n(row?.balance_5, 0, " contracts"))}
+        {val("balance_5", balanceDisplay(row?.balance_5))}
+        <div className="text-[11px]" style={{ color: "var(--ink-3)" }}>ratio, -1 to +1</div>
         {val("classified_share_5", share == null ? "no value" : n(share, 1, " %"))}
-        {val("buy_5", n(row?.buy_5, 0, " contracts"))}
-        {val("sell_5", n(row?.sell_5, 0, " contracts"))}
-      </div>
+        {val("buy_5", n(row?.buy_5, 0, " units (feed quantity)"))}
+        {val("sell_5", n(row?.sell_5, 0, " units (feed quantity)"))}
+      </div>}
     </Card>
   );
 }
@@ -309,13 +311,14 @@ function LegDetail({ cycles, K, leg, T, flags, out, readout }: {
       {out.reason && <div className="mt-1 text-[11px]" style={{ color: "var(--ink-3)" }}>{out.partial ? "partial · " : ""}{out.reason}</div>}
       <div className="mt-2 flex flex-wrap gap-1.5">{flag(flags.C, "T1 flow burst")}{flag(flags.N, "T3 offers thinning")}</div>
       <div className="mt-2 grid gap-0.5">
-        {val("oi_last", n(row?.oi_last, 0, " contracts"))}
-        {val("OI build (15 min)", build == null ? "no value" : n(build, 0, " contracts"))}
+        {val("oi_last", n(row?.oi_last, 0, " units (feed quantity)"))}
+        {val("OI build (15 min)", build == null ? "no value" : n(build, 0, " units (feed quantity)"))}
         {val("resting_imb", n(row?.resting_imb, 2))}
-        {val("balance_5", n(row?.balance_5, 0, " contracts"))}
+        {val("balance_5", balanceDisplay(row?.balance_5))}
+        <div className="text-[11px]" style={{ color: "var(--ink-3)" }}>ratio, -1 to +1</div>
         {val("classified_share_5", share == null ? "no value" : n(share, 1, " %"))}
-        {val("buy_5", n(row?.buy_5, 0, " contracts"))}
-        {val("sell_5", n(row?.sell_5, 0, " contracts"))}
+        {val("buy_5", n(row?.buy_5, 0, " units (feed quantity)"))}
+        {val("sell_5", n(row?.sell_5, 0, " units (feed quantity)"))}
       </div>
       {readout ? <div className="mt-1.5 text-[11px]" style={{ color: "var(--ink-2)" }}>{readout}</div> : null}
     </div>

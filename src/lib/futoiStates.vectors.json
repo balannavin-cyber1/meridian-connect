@@ -61,5 +61,10 @@
 {"id":60,"note":"End-of-day: SENSEX free 2026-12-18, held previous 2026-12-17","fn":"heldComparisonText","args":["SENSEX","2026-12-17"],"expected":"comparison with a held day: held for the expiry study"},
 {"id":61,"note":"Minute: SENSEX free 2026-12-18, held previous official 2026-12-17","fn":"heldComparisonText","args":["SENSEX","2026-12-17"],"expected":"comparison with a held day: held for the expiry study"},
 {"id":62,"note":"End-of-day: SENSEX free 2026-12-14, free previous 2026-12-11; show figures","fn":"heldComparisonText","args":["SENSEX","2026-12-11"],"expected":null},
-{"id":63,"note":"Minute: SENSEX free 2026-12-14, free previous official 2026-12-11; show figures","fn":"heldComparisonText","args":["SENSEX","2026-12-11"],"expected":null}
+{"id":63,"note":"Minute: SENSEX free 2026-12-14, free previous official 2026-12-11; show figures","fn":"heldComparisonText","args":["SENSEX","2026-12-11"],"expected":null},
+{"id":64,"fn":"balanceDisplay","args":[-0.2167],"expected":"-0.22"},
+{"id":65,"fn":"balanceDisplay","args":[0],"expected":"0.00"},
+{"id":66,"fn":"balanceDisplay","args":[null],"expected":"–"},
+{"id":67,"fn":"spotSinceOpen","args":[[{"ts":"2026-12-18T09:15:00+05:30","spot":84000},{"ts":"2026-12-18T15:30:00+05:30","spot":84172},{"ts":"2026-12-18T15:55:00+05:30","spot":null}]],"expected":"+172.00 pts (to 15:30)"},
+{"id":68,"fn":"spotSinceOpen","args":[[{"ts":"2026-12-18T15:55:00+05:30","spot":null}]],"expected":"no spot"}
 ]}

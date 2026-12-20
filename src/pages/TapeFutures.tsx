@@ -13,7 +13,7 @@ import { SYMBOLS, HeldGap, type MSymbol } from "@/pages/TapeOperator";
 
 type Row = Record<string, unknown>;
 export type Futures =
-  | { symbol: MSymbol; mode: "minute"; now: Row; openSpot: number | null }
+  | { symbol: MSymbol; mode: "minute"; now: Row; spotRows: Row[] }
   | { symbol: MSymbol; mode: "day"; row: Row | null }
   | { symbol: MSymbol; mode: "held"; day: string }
   | { symbol: MSymbol; mode: "pending" }
@@ -37,16 +37,18 @@ async function loadFutures(symbol: MSymbol, day: string): Promise<Futures> {
     );
     const td = head[0]?.trading_day;
     if (td != null && dayOf(td) === day) {
-      const [latest, first] = await Promise.all([
+      const [latest, first, lastSpot] = await Promise.all([
         tapeGet<Row>(tapeClient.from("v_futoi_board_minute").select("*").eq("symbol", symbol).eq("trading_day", td)
           .order("ts", { ascending: false }).range(0, 0)),
         tapeGet<Row>(tapeClient.from("v_futoi_board_minute").select("ts,spot").eq("symbol", symbol).eq("trading_day", td)
           .not("spot", "is", null).order("ts", { ascending: true }).range(0, 0)),
+        tapeGet<Row>(tapeClient.from("v_futoi_board_minute").select("ts,spot").eq("symbol", symbol).eq("trading_day", td)
+          .not("spot", "is", null).order("ts", { ascending: false }).range(0, 0)),
       ]);
       const now = latest[0];
       if (now) {
         if (isHeld(symbol, dayOf(now.trading_day))) return { symbol, mode: "held", day: dayOf(now.trading_day) };
-        return { symbol, mode: "minute", now, openSpot: num(first[0]?.spot) };
+        return { symbol, mode: "minute", now, spotRows: [...first, ...lastSpot] };
       }
     }
     const dayRows = await tapeGet<Row>(

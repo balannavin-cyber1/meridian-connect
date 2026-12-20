@@ -6,7 +6,7 @@ import { tapeClient } from "@/lib/tapeClient";
 import { tapeGet, TapeError } from "@/lib/tapeFetch";
 import { newestRun } from "@/lib/newestRun";
 import { wallAt, floor5, ms, type WallRow, type WallSide, type Label } from "@/lib/tapeLabels";
-import { classDisplay, signed, num, ddMon } from "@/lib/futoiStates";
+import { classDisplay, num, ddMon, balanceDisplay, spotSinceOpen } from "@/lib/futoiStates";
 import { isHeld } from "@/lib/reservedDays";
 import { Chip, Card, TONE, HATCH, hhmm, grid, n } from "@/pages/TapeFlowBook";
 import type { Futures } from "@/pages/TapeFutures";
@@ -214,8 +214,7 @@ function futuresCell(f: Futures | undefined): string {
 
 function spotCell(f: Futures | undefined): string {
   if (!f || f.mode !== "minute") return "no spot";
-  const a = num(f.now.spot), b = f.openSpot;
-  return a == null || b == null ? "no spot" : signed(a - b, 2, " pts");
+  return spotSinceOpen(f.spotRows);
 }
 
 /** Block B — one row per index, for the current mark. */
@@ -265,6 +264,7 @@ function WallNow({ d, side }: { d: IndexData; side: WallSide }) {
   const s = d.sides[side];
   if (d.T == null) return <Card title={`${side} wall`}><div className="text-[12px]" style={{ color: "var(--ink-3)" }}>no cycle on record</div></Card>;
   const row = s.row;
+  const label = d.labels[side].get(d.T);
   const share = num(row?.classified_share_5);
   const moved = !s.hadPrev ? "first mark" : s.prevK != null && s.K != null && s.prevK !== s.K ? `moved from ${n(s.prevK)}` : "unchanged";
   const val = (k: string, v: string) => (
@@ -273,19 +273,21 @@ function WallNow({ d, side }: { d: IndexData; side: WallSide }) {
   return (
     <Card title={`${side} wall`}>
       <LabelNow d={d} side={side} />
+      {label?.label === "NO_READ" && label.reason && <div className="mt-1 text-[11px]" style={{ color: "var(--ink-3)" }}>{label.reason}</div>}
       <div className="mt-1.5 flex flex-wrap items-baseline gap-2">
         <span className="text-[15px] font-semibold" style={{ ...mono, color: "var(--ink-1)" }}>{s.K == null ? "no wall" : n(s.K)}</span>
         <span className="text-[11px]" style={{ color: "var(--ink-2)" }}>{side === "CALL" ? "CE" : "PE"} · {moved}</span>
       </div>
-      <div className="mt-2 grid gap-0.5">
-        {val("aggressive buy (5 min)", n(row?.buy_5, 0, " contracts"))}
-        {val("aggressive sell (5 min)", n(row?.sell_5, 0, " contracts"))}
-        {val("balance (5 min)", n(row?.balance_5, 0, " contracts"))}
-        {val("open interest", n(row?.oi_last, 0, " contracts"))}
-        {val("OI build (15 min)", s.build == null ? "no value" : n(s.build, 0, " contracts"))}
+      {!row ? <div className="mt-2 text-[12px]" style={{ color: "var(--ink-3)" }}>no tape row for this strike at this mark</div> : <div className="mt-2 grid gap-0.5">
+        {val("aggressive buy (5 min)", n(row.buy_5, 0, " units (feed quantity)"))}
+        {val("aggressive sell (5 min)", n(row.sell_5, 0, " units (feed quantity)"))}
+        {val("balance (5 min)", balanceDisplay(row.balance_5))}
+        <div className="text-[11px]" style={{ color: "var(--ink-3)" }}>ratio, -1 to +1</div>
+        {val("open interest", n(row.oi_last, 0, " units (feed quantity)"))}
+        {val("OI build (15 min)", s.build == null ? "no value" : n(s.build, 0, " units (feed quantity)"))}
         {val("resting imbalance", n(row?.resting_imb, 2))}
         {val("classified share (5 min)", share == null ? "no value" : n(share * 100, 1, " %"))}
-      </div>
+      </div>}
     </Card>
   );
 }
