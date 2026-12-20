@@ -1,0 +1,18 @@
+{"note":"Newest-run rule vectors. expectedKeep lists the k of every row that must survive, in order.","schema":"tape_newest_run_vectors_v1","vectors":[
+{"id":1,"name":"single run","table":"tape_live_events","rows":[
+{"k":"a","trading_day":"2026-12-18","symbol":"NIFTY","live_run_id":"r1","as_of":"2026-12-18T09:20:00+05:30"},
+{"k":"b","trading_day":"2026-12-18","symbol":"NIFTY","live_run_id":"r1","as_of":"2026-12-18T09:25:00+05:30"},
+{"k":"c","trading_day":"2026-12-18","symbol":"NIFTY","live_run_id":"r1","as_of":"2026-12-18T09:30:00+05:30"}
+],"expectedKeep":["a","b","c"]},
+{"id":2,"name":"bump: the old-run event is dropped","table":"tape_live_events","rows":[
+{"k":"old1","trading_day":"2026-12-18","symbol":"NIFTY","live_run_id":"r1","as_of":"2026-12-18T09:20:00+05:30"},
+{"k":"old2","trading_day":"2026-12-18","symbol":"NIFTY","live_run_id":"r1","as_of":"2026-12-18T09:25:00+05:30"},
+{"k":"new1","trading_day":"2026-12-18","symbol":"NIFTY","live_run_id":"r2","as_of":"2026-12-18T09:20:00+05:30"},
+{"k":"new2","trading_day":"2026-12-18","symbol":"NIFTY","live_run_id":"r2","as_of":"2026-12-18T09:30:00+05:30"},
+{"k":"other","trading_day":"2026-12-18","symbol":"SENSEX","live_run_id":"s1","as_of":"2026-12-18T09:25:00+05:30"}
+],"expectedKeep":["new1","new2","other"]},
+{"id":3,"name":"labels untouched","table":"tape_live_label","rows":[
+{"k":"l1","trading_day":"2026-12-18","symbol":"NIFTY","live_run_id":"r1","as_of":"2026-12-18T09:20:00+05:30"},
+{"k":"l2","trading_day":"2026-12-18","symbol":"NIFTY","live_run_id":"r2","as_of":"2026-12-18T09:30:00+05:30"}
+],"expectedKeep":["l1","l2"]}
+]}

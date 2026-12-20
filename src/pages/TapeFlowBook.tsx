@@ -5,6 +5,7 @@ import {
   type CycleRow, type EventRow, type WallRow, type WallSide, type Label, type Flags, type LabelOut,
 } from "@/lib/tapeLabels";
 import { pinGate, pinSign, pinReadout, type PinGateOut } from "@/lib/tapePin";
+import { newestRun } from "@/lib/newestRun";
 
 type Row = Record<string, unknown>;
 type Src = { rows: Row[] | null; err: string | null; missing: string[] };
@@ -114,6 +115,11 @@ function flagsAt(
   return deriveFlags({ cycles: rows.cycles, events: rows.events, walls }, leg === "CE" ? "CALL" : "PUT", T);
 }
 
+/** Applies the newest-run rule to a live source; other sources pass through. */
+function useRun(s: Src, table: string, on: boolean): Src {
+  return useMemo(() => (on && s.rows ? { ...s, rows: newestRun(table, s.rows) } : s), [s, table, on]);
+}
+
 function useSource(table: string, symbol: string, day: string, need: string[], tick: number): Src {
   const [s, set] = useState<Src>({ rows: null, err: null, missing: [] });
   useEffect(() => { set({ rows: null, err: null, missing: [] }); }, [table, symbol, day]);
@@ -129,27 +135,27 @@ function useSource(table: string, symbol: string, day: string, need: string[], t
 }
 
 // IST clock helpers
-function hhmm(t: number): string {
+export function hhmm(t: number): string {
   return new Date(t).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 function istMs(day: string, h: number, m: number): number {
   return Date.parse(`${day}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+05:30`);
 }
-function grid(day: string): number[] {
+export function grid(day: string): number[] {
   const out: number[] = [];
   for (let t = istMs(day, 9, 20); t <= istMs(day, 15, 30); t += 5 * MIN) out.push(t);
   return out;
 }
 
-const TONE: Record<Exclude<Label, "NO_READ">, string> = {
+export const TONE: Record<Exclude<Label, "NO_READ">, string> = {
   HIT: "var(--ink-1)",
   ABSORBED: "var(--call)",
   THINNING: "var(--ink-3)",
   QUIET: "var(--line-2)",
 };
-const HATCH = "repeating-linear-gradient(45deg, var(--line-2) 0 3px, transparent 3px 6px)";
+export const HATCH = "repeating-linear-gradient(45deg, var(--line-2) 0 3px, transparent 3px 6px)";
 
-function Chip({ label }: { label: Label }) {
+export function Chip({ label }: { label: Label }) {
   const style: React.CSSProperties = label === "NO_READ"
     ? { background: HATCH, color: "var(--ink-2)", border: "1px solid var(--line-2)" }
     : { background: TONE[label], color: label === "QUIET" || label === "THINNING" ? "var(--ink-1)" : "var(--bg)" };
@@ -160,7 +166,7 @@ function MissingChip({ col }: { col: string }) {
   return <span className="rounded px-1.5 py-0.5 text-[10px]" style={{ border: "1px dashed var(--line-2)", color: "var(--ink-2)" }}>column missing · {col}</span>;
 }
 
-const n = (v: unknown, d = 0, unit = ""): string => {
+export const n = (v: unknown, d = 0, unit = ""): string => {
   if (typeof v !== "number" || !Number.isFinite(v)) return "no value";
   return `${v.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d })}${unit}`;
 };
@@ -224,7 +230,7 @@ function WallCard({ side, cell, prevK, cycles }: { side: WallSide; cell: Cell | 
   );
 }
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
+export function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="rounded-md px-3 py-2" style={{ background: "var(--s1)", border: "1px solid var(--line)" }}>
       <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--ink-3)" }}>{title}</div>
@@ -409,18 +415,20 @@ function PinStrip({ cells, resolved }: { cells: PinCell[]; resolved: boolean }) 
   );
 }
 
-export default function FlowVsBook({ symbol, day, now }: { symbol: string; day: string; now: number }) {
-  const live = day === istToday(now);
+/** `useLive`: the day has live-table rows; otherwise the final tables are replayed. */
+export default function FlowVsBook({ symbol, day, now, useLive }: { symbol: string; day: string; now: number; useLive: boolean }) {
+  const today = day === istToday(now);
+  const live = useLive;
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    if (!live) return;
+    if (!today) return; // never poll a past day
     const id = setInterval(() => setTick((t) => t + 1), 30_000);
     return () => clearInterval(id);
-  }, [live]);
+  }, [today]);
 
-  const cyc = useSource(live ? "tape_live_cycle" : "tape_strike_cycle", symbol, day, CYCLE_NEED, tick);
-  const evs = useSource(live ? "tape_live_events" : "tape_events", symbol, day, EVENT_NEED, tick);
-  const wls = useSource(live ? "tape_live_wall" : "tape_chain_runs", symbol, day, live ? WALL_NEED : WALL_NEED_REPLAY, tick);
+  const cyc = useRun(useSource(live ? "tape_live_cycle" : "tape_strike_cycle", symbol, day, CYCLE_NEED, tick), "tape_live_cycle", live);
+  const evs = useRun(useSource(live ? "tape_live_events" : "tape_events", symbol, day, EVENT_NEED, tick), "tape_live_events", live);
+  const wls = useRun(useSource(live ? "tape_live_wall" : "tape_chain_runs", symbol, day, live ? WALL_NEED : WALL_NEED_REPLAY, tick), "tape_live_wall", live);
   const lbl = useSource("tape_live_label", symbol, day, LABEL_NEED, tick);
   const pin = usePinSource(symbol, day, tick);
 
@@ -435,7 +443,7 @@ export default function FlowVsBook({ symbol, day, now }: { symbol: string; day: 
     const events = (front ? evs.rows.filter((r) => r.expiry == null || String(r.expiry) === front) : evs.rows) as unknown as EventRow[];
     const walls = wls.rows as unknown as WallRow[];
     const lastCycle = cycles.reduce((m, r) => Math.max(m, floor5(ms(r.ts_ist))), 0);
-    const g = grid(day).filter((T) => !live || T <= now);
+    const g = grid(day).filter((T) => !today || T <= now);
     const build = (side: WallSide): Cell[] => g.map((T) => {
       const f = deriveFlags({ cycles, events, walls }, side, T);
       return { T, K: f.K, flags: f, out: labelWall(f) };
@@ -486,7 +494,7 @@ export default function FlowVsBook({ symbol, day, now }: { symbol: string; day: 
       return { T, pin: usable ? p : null, expiryDiffers, tapeDiffers, gate, sign, legs, movedFrom };
     });
     return { cycles: cycles as unknown as Row[], walls, lastCycle, CALL: build("CALL"), PUT: build("PUT"), PIN: pinCells };
-  }, [cyc.rows, evs.rows, wls.rows, pin.rows, day, live, now]);
+  }, [cyc.rows, evs.rows, wls.rows, pin.rows, day, live, today, now]);
 
   const stored = useMemo(() => {
     const m: Record<WallSide, Map<number, string>> = { CALL: new Map(), PUT: new Map() };
@@ -499,18 +507,16 @@ export default function FlowVsBook({ symbol, day, now }: { symbol: string; day: 
   }, [lbl.rows]);
   const hasStored = (lbl.rows?.length ?? 0) > 0;
 
-  // freshness (today only)
+  // freshness (today only): the newest wall mark, never as_of (that is the grid time, not a clock)
   const asOf = useMemo(() => {
     let best = 0;
-    for (const s of [cyc, evs, wls, lbl]) for (const r of s.rows ?? []) {
-      const v = typeof r.as_of === "string" ? ms(r.as_of) : 0;
+    for (const r of wls.rows ?? []) {
+      const v = typeof r.ts_ist === "string" ? ms(r.ts_ist) : 0;
       if (v > best) best = v;
     }
     return best || null;
-  }, [cyc, evs, wls, lbl]);
-  const asOfMissing = live && (cyc.rows?.length ?? 0) > 0 && !("as_of" in (cyc.rows?.[0] ?? {}));
-  const inSession = now >= istMs(day, 9, 15) && now <= istMs(day, 15, 30);
-  const fresh = live && asOf != null && now - asOf < 7 * MIN && inSession;
+  }, [wls.rows]);
+  const fresh = today && asOf != null && now - asOf <= 7 * MIN;
 
   const lastIdx = (cells: Cell[]) => {
     for (let i = cells.length - 1; i >= 0; i--) if (cells[i].T <= (model?.lastCycle ?? 0)) return i;
@@ -535,19 +541,16 @@ export default function FlowVsBook({ symbol, day, now }: { symbol: string; day: 
     [live ? "tape_live_events" : "tape_events", evs],
     [live ? "tape_live_wall" : "tape_chain_runs", wls],
   ] as const;
-  const missing = [...cyc.missing, ...evs.missing, ...wls.missing, ...lbl.missing, ...pin.missing, ...(asOfMissing ? ["as_of"] : [])];
+  const missing = [...cyc.missing, ...evs.missing, ...wls.missing, ...lbl.missing, ...pin.missing];
   const pinResolved = pin.rows != null || pin.err != null;
 
   return (
     <div>
-      <div className="mb-2 rounded-md px-3 py-1.5 text-[12px] font-semibold" style={{ background: "var(--s2)", color: "var(--ink-1)", border: "1px solid var(--line-2)" }}>
-        Display only, not evidence.
-      </div>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px]">
-        {live ? (
+        {today ? (
           fresh ? <span className="rounded px-2 py-0.5 font-bold tracking-[0.08em]" style={{ background: "var(--ink-1)", color: "var(--bg)" }}>LIVE</span>
             : <span className="rounded px-2 py-0.5" style={{ background: "var(--alert-bg)", color: "var(--alert-fg)" }}>
-                {asOf != null ? `No new cycle since ${hhmm(asOf)} IST` : "No new cycle since session start"}
+                {asOf != null ? `No new cycle since ${hhmm(asOf)}` : "No new cycle since session start"}
               </span>
         ) : <span className="rounded px-2 py-0.5 font-semibold" style={{ border: "1px solid var(--line-2)", color: "var(--ink-2)" }}>Replay</span>}
         {missing.map((c) => <MissingChip key={c} col={c} />)}

@@ -1,12 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { tapeClient } from "@/lib/tapeClient";
+import { TapeError, checkResponse, asTapeError } from "@/lib/tapeFetch";
+import { newestRun } from "@/lib/newestRun";
 import FlowVsBook, { istToday } from "@/pages/TapeFlowBook";
+import { useTapeTop, SideBySide, TapeAtWalls, Freshness, LabelLegend } from "@/pages/TapeOperator";
+import { useFutures, FuturesBlocks } from "@/pages/TapeFutures";
 import { runLabelVectors, runPinVectors } from "@/lib/tapeLabels.selfcheck";
+import { runFutoiVectors, runNewestRunVectors } from "@/lib/tapeOperator.selfcheck";
 
 if (import.meta.env.DEV) {
   runLabelVectors(true);
   runPinVectors(true);
 }
+runFutoiVectors();
+runNewestRunVectors();
 
 type MSymbol = "NIFTY" | "SENSEX";
 
@@ -68,47 +75,6 @@ const CYCLE_COLS =
 
 const PAGE = 1000;
 
-class TapeError extends Error {
-  status: number | null;
-  denied: boolean;
-  constructor(message: string, status: number | null, denied: boolean) {
-    super(message);
-    this.status = status;
-    this.denied = denied;
-  }
-}
-
-function checkResponse(res: { data: unknown; error: { message?: string; code?: string } | null; status?: number; statusText?: string }) {
-  const status = res.status ?? null;
-  if (status === 401 || status === 403) {
-    throw new TapeError("Operator only", status, true);
-  }
-  if (res.error) {
-    const code = res.error.code ?? "";
-    const msg = res.error.message ?? "request failed";
-    if (code === "401" || code === "403") throw new TapeError("Operator only", Number(code), true);
-    // HTML body (proxy absent / SPA fallback) surfaces as a JSON parse failure.
-    if (/SyntaxError|not valid JSON|Unexpected token/i.test(msg)) throw new TapeError("Operator only", status, true);
-    throw new TapeError(msg, status, false);
-  }
-  if (typeof res.data === "string") {
-    // HTML or unexpected body — treat as the proxy refusing us.
-    throw new TapeError("Operator only", status, true);
-  }
-}
-
-// A non-JSON (HTML) body makes supabase-js throw a SyntaxError before we see a
-// response — that means the proxy isn't serving us, so treat it as denied.
-function asTapeError(e: unknown): TapeError {
-  if (e instanceof TapeError) return e;
-  const msg = e instanceof Error ? e.message : String(e);
-  // HTML body (SPA fallback) surfaces as a JSON parse failure, sometimes wrapped.
-  if (e instanceof SyntaxError || /SyntaxError|not valid JSON|Unexpected token/i.test(msg)) {
-    return new TapeError("Operator only", null, true);
-  }
-  return new TapeError(msg || "request failed", null, false);
-}
-
 async function fetchAll<T>(table: string, columns: string, symbol: MSymbol, day: string): Promise<T[]> {
   const out: T[] = [];
   let from = 0;
@@ -131,22 +97,6 @@ async function fetchAll<T>(table: string, columns: string, symbol: MSymbol, day:
     }
   }
   return out;
-}
-
-async function fetchDays(symbol: MSymbol): Promise<string[]> {
-  try {
-    const res = await tapeClient
-      .from("tape_daily_report")
-      .select("trading_day")
-      .eq("symbol", symbol)
-      .order("trading_day", { ascending: false })
-      .range(0, 999);
-    checkResponse(res);
-    const rows = (res.data ?? []) as { trading_day: string }[];
-    return [...new Set(rows.map((r) => r.trading_day))];
-  } catch (e) {
-    throw asTapeError(e);
-  }
 }
 
 async function fetchReport(symbol: MSymbol, day: string): Promise<DailyReport | null> {
@@ -604,99 +554,59 @@ function StrikeBalance({ rows }: { rows: StrikeCycle[] }) {
   );
 }
 
-// ---------- page ----------
+// ---------- Details (collapsed): PIN card, full-day views and replay ----------
 
-export default function Tape() {
+function Details({ day, now, liveBySymbol, onDenied }: {
+  day: string;
+  now: number;
+  liveBySymbol: Record<MSymbol, boolean>;
+  onDenied: () => void;
+}) {
   const [symbol, setSymbol] = useState<MSymbol>("NIFTY");
-  const [days, setDays] = useState<string[] | null>(null);
-  const [day, setDay] = useState<string | null>(null);
-  const [denied, setDenied] = useState(false);
-  const [daysErr, setDaysErr] = useState<TapeError | null>(null);
-
+  const useLive = liveBySymbol[symbol];
   const [report, setReport] = useState<DailyReport | null>(null);
   const [events, setEvents] = useState<TapeEvent[] | null>(null);
   const [cycles, setCycles] = useState<StrikeCycle[] | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
   const [secErr, setSecErr] = useState<{ report?: TapeError; events?: TapeError; cycles?: TapeError }>({});
 
   useEffect(() => {
     let dead = false;
-    setDays(null); setDay(null); setDaysErr(null);
-    fetchDays(symbol)
-      .then((d) => {
-        if (dead) return;
-        const today = istToday(Date.now());
-        const all = d.includes(today) ? d : [today, ...d];
-        setDays(all); setDay(d.find((x) => x !== today) ?? today);
-      })
-      .catch((e: TapeError) => { if (!dead) { if (e.denied) setDenied(true); else setDaysErr(e); } });
-    return () => { dead = true; };
-  }, [symbol]);
-
-  useEffect(() => {
-    if (!day) return;
-    let dead = false;
     setReport(null); setEvents(null); setCycles(null); setSecErr({});
     const onErr = (key: "report" | "events" | "cycles") => (e: TapeError) => {
       if (dead) return;
-      if (e.denied) setDenied(true);
+      if (e.denied) onDenied();
       else setSecErr((s) => ({ ...s, [key]: e }));
     };
     fetchReport(symbol, day).then((r) => !dead && setReport(r)).catch(onErr("report"));
-    fetchAll<TapeEvent>("tape_events", EVENT_COLS, symbol, day).then((r) => !dead && setEvents(r)).catch(onErr("events"));
-    fetchAll<StrikeCycle>("tape_strike_cycle", CYCLE_COLS, symbol, day).then((r) => !dead && setCycles(r)).catch(onErr("cycles"));
+    // live tables when the day has them (newest run only); otherwise the final tables
+    const ev = useLive
+      ? fetchAll<TapeEvent>("tape_live_events", "*", symbol, day).then((r) => newestRun("tape_live_events", r))
+      : fetchAll<TapeEvent>("tape_events", EVENT_COLS, symbol, day);
+    const cy = useLive
+      ? fetchAll<StrikeCycle>("tape_live_cycle", "*", symbol, day).then((r) => newestRun("tape_live_cycle", r))
+      : fetchAll<StrikeCycle>("tape_strike_cycle", CYCLE_COLS, symbol, day);
+    ev.then((r) => !dead && setEvents(r)).catch(onErr("events"));
+    cy.then((r) => !dead && setCycles(r)).catch(onErr("cycles"));
     return () => { dead = true; };
-  }, [symbol, day]);
-
-  if (denied) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center p-6">
-        <div className="rounded-md px-8 py-10 text-center" style={{ background: "var(--s1)", border: "1px solid var(--line)" }}>
-          <div className="text-[15px] font-bold uppercase tracking-[0.18em]" style={{ fontFamily: "var(--font-plex-cond)", color: "var(--ink-1)" }}>
-            Operator only
-          </div>
-          <div className="mt-2 text-[12px]" style={{ color: "var(--ink-3)" }}>
-            this view is served only through the operator proxy
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const sel: React.CSSProperties = { background: "var(--s2)", color: "var(--ink-1)", border: "1px solid var(--line-2)" };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, day, useLive]);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-4">
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-[15px] font-bold uppercase tracking-[0.18em]" style={{ fontFamily: "var(--font-plex-cond)", color: "var(--ink-1)" }}>
-          Tape
-        </h1>
-        <div className="flex rounded-md p-0.5" style={{ background: "var(--strip)", border: "1px solid var(--line-2)" }}>
-          {(["NIFTY", "SENSEX"] as const).map((s) => (
-            <button key={s} onClick={() => setSymbol(s)} aria-pressed={symbol === s}
-              className="rounded px-2.5 py-1 text-[11px] font-semibold tracking-[0.08em]"
-              style={{ background: symbol === s ? "var(--s2)" : "transparent", color: symbol === s ? "var(--ink-1)" : "var(--ink-3)" }}>
-              {s}
-            </button>
-          ))}
-        </div>
-        {days && days.length > 0 && (
-          <select value={day ?? ""} onChange={(e) => setDay(e.target.value)} className="rounded px-2 py-1 text-[12px]" style={{ ...sel, ...mono }}>
-            {days.map((d) => <option key={d} value={d}>{d}</option>)}
-          </select>
-        )}
-        {days && days.length === 0 && <span className="text-[12px]" style={{ color: "var(--ink-3)" }}>no tape days on record</span>}
+    <div className="mt-3">
+      <div className="mb-3 flex rounded-md p-0.5" style={{ background: "var(--strip)", border: "1px solid var(--line-2)", width: "fit-content" }}>
+        {(["NIFTY", "SENSEX"] as const).map((s) => (
+          <button key={s} onClick={() => setSymbol(s)} aria-pressed={symbol === s}
+            className="rounded px-2.5 py-1 text-[11px] font-semibold tracking-[0.08em]"
+            style={{ background: symbol === s ? "var(--s2)" : "transparent", color: symbol === s ? "var(--ink-1)" : "var(--ink-3)" }}>
+            {s}
+          </button>
+        ))}
       </div>
 
-      {daysErr && <div className="mb-4"><InlineError err={daysErr} /></div>}
-
-      {day && (
-        <section className="mb-6">
-          <SectionTitle>Flow vs book</SectionTitle>
-          <FlowVsBook symbol={symbol} day={day} now={now} />
-        </section>
-      )}
+      <section className="mb-6">
+        <SectionTitle>Flow vs book · PIN · {useLive ? "live tables" : "replay"}</SectionTitle>
+        <FlowVsBook symbol={symbol} day={day} now={now} useLive={useLive} />
+      </section>
 
       <section className="mb-6">
         <SectionTitle>Day health</SectionTitle>
@@ -716,6 +626,109 @@ export default function Tape() {
       <section className="mb-6">
         <SectionTitle>Strike-cycle balance</SectionTitle>
         {secErr.cycles ? <InlineError err={secErr.cycles} /> : cycles == null ? <Skeleton h={220} /> : <StrikeBalance rows={cycles} />}
+      </section>
+    </div>
+  );
+}
+
+// ---------- page ----------
+
+export default function Tape() {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(id); }, []);
+  const today = istToday(now);
+  const [picked, setPicked] = useState<string | null>(null);
+  const day = picked ?? today; // default: today, IST
+  const isToday = day === today;
+  const [open, setOpen] = useState(false);
+  const [detailsDenied, setDetailsDenied] = useState(false);
+
+  const top = useTapeTop(day, isToday);
+  const fut = useFutures(day, isToday);
+
+  // one line after the first full render of the operator view
+  const t0 = useRef(performance.now());
+  const logged = useRef(false);
+  useEffect(() => {
+    if (logged.current || !top.data || !fut.data) return;
+    logged.current = true;
+    const rows = top.data.reduce((s, d) => s + d.rows, 0) + fut.data.reduce((s, f) => s + (f.mode === "minute" ? 2 : f.mode === "day" && f.row ? 1 : 0), 0);
+    console.info(`TAPE LOAD ms=${Math.round(performance.now() - t0.current)} rows=${rows}`);
+  }, [top.data, fut.data]);
+
+  const liveBySymbol = useMemo(
+    () => ({
+      NIFTY: top.data?.find((d) => d.symbol === "NIFTY")?.source === "live",
+      SENSEX: top.data?.find((d) => d.symbol === "SENSEX")?.source === "live",
+    }),
+    [top.data],
+  );
+
+  if (detailsDenied || top.error?.denied) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center p-6">
+        <div className="rounded-md px-8 py-10 text-center" style={{ background: "var(--s1)", border: "1px solid var(--line)" }}>
+          <div className="text-[15px] font-bold uppercase tracking-[0.18em]" style={{ fontFamily: "var(--font-plex-cond)", color: "var(--ink-1)" }}>
+            Operator only
+          </div>
+          <div className="mt-2 text-[12px]" style={{ color: "var(--ink-3)" }}>
+            this view is served only through the operator proxy
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const sel: React.CSSProperties = { background: "var(--s2)", color: "var(--ink-1)", border: "1px solid var(--line-2)", colorScheme: "dark" };
+
+  return (
+    <div className="mx-auto w-full max-w-7xl px-4 py-4">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <h1 className="text-[15px] font-bold uppercase tracking-[0.18em]" style={{ fontFamily: "var(--font-plex-cond)", color: "var(--ink-1)" }}>
+          Tape
+        </h1>
+        <label className="flex items-center gap-1.5 text-[11px]" style={{ color: "var(--ink-3)" }}>
+          day (IST)
+          <input type="date" value={day} max={today} onChange={(e) => { setPicked(e.target.value || null); setOpen(false); }}
+            className="rounded px-2 py-1 text-[12px]" style={{ ...sel, ...mono }} />
+        </label>
+        {top.data?.map((d) => <Freshness key={d.symbol} d={d} isToday={isToday} now={now} />)}
+        <span className="rounded-md px-3 py-1 text-[12px] font-semibold" style={{ background: "var(--s2)", color: "var(--ink-1)", border: "1px solid var(--line-2)" }}>
+          Display only, not evidence.
+        </span>
+      </div>
+
+      {top.error && <div className="mb-3"><InlineError err={top.error} /></div>}
+
+      {top.data ? (
+        <>
+          <section className="mb-4">
+            <SectionTitle>Side by side · current mark</SectionTitle>
+            <SideBySide data={top.data} futures={fut.data} />
+          </section>
+          <section className="mb-4">
+            <SectionTitle>Tape at the walls</SectionTitle>
+            <TapeAtWalls data={top.data} day={day} />
+            <LabelLegend />
+          </section>
+        </>
+      ) : !top.error ? <div className="mb-4"><Skeleton h={320} /></div> : null}
+
+      <section className="mb-4">
+        <SectionTitle>Futures</SectionTitle>
+        <FuturesBlocks data={fut.data} />
+      </section>
+
+      <section className="mb-6">
+        <button onClick={() => setOpen((v) => !v)} aria-expanded={open}
+          className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-[11px] font-bold uppercase tracking-[0.14em]"
+          style={{ background: "var(--s1)", border: "1px solid var(--line)", color: "var(--ink-2)", fontFamily: "var(--font-plex-cond)" }}>
+          <span>Details · PIN, full-day views, replay</span>
+          <span style={{ color: "var(--ink-3)" }}>{open ? "hide" : "show"}</span>
+        </button>
+        {open && (top.data
+          ? <Details day={day} now={now} liveBySymbol={liveBySymbol} onDenied={() => setDetailsDenied(true)} />
+          : <div className="mt-3"><Skeleton h={160} /></div>)}
       </section>
     </div>
   );
