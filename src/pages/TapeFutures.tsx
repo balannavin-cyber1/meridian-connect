@@ -4,15 +4,17 @@ import { tapeClient } from "@/lib/tapeClient";
 import { tapeGet, TapeError } from "@/lib/tapeFetch";
 import {
   DASH, num, plain, signed, pctOf, classDisplay, prevOfficialText, basisDisplay,
-  rollText, srcText, nowLabel, closedContractText,
+  rollText, srcText, nowLabel, closedContractText, dayDeltaDisplay, dayClassDisplay, ddMon,
 } from "@/lib/futoiStates";
+import { isHeld } from "@/lib/reservedDays";
 import { Card, hhmm } from "@/pages/TapeFlowBook";
-import { SYMBOLS, type MSymbol } from "@/pages/TapeOperator";
+import { SYMBOLS, HeldGap, type MSymbol } from "@/pages/TapeOperator";
 
 type Row = Record<string, unknown>;
 export type Futures =
   | { symbol: MSymbol; mode: "minute"; now: Row; openSpot: number | null }
   | { symbol: MSymbol; mode: "day"; row: Row | null }
+  | { symbol: MSymbol; mode: "held"; day: string }
   | { symbol: MSymbol; mode: "pending" }
   | { symbol: MSymbol; mode: "error"; msg: string };
 
@@ -20,23 +22,38 @@ const mono: React.CSSProperties = { fontVariantNumeric: "tabular-nums" };
 const NOTICE = "Positioning, not a forecast.";
 const PENDING_CODES = ["42501", "42P01", "PGRST205", "PGRST301", "PGRST302"];
 
+const DAY_COLS =
+  "symbol,trade_date,f_contracts,f1_contracts,near_expiry,near_close,near_prev_close,prev_date,day_state,d_f,d_f_pct,d_p,day_class,in_roll_week,roll_share,n_contracts";
+const dayOf = (v: unknown) => String(v ?? "").slice(0, 10);
+
 async function loadFutures(symbol: MSymbol, day: string): Promise<Futures> {
+  // fail-closed: a reserved index-day is never requested
+  if (isHeld(symbol, day)) return { symbol, mode: "held", day };
   try {
-    const latest = await tapeGet<Row>(
-      tapeClient.from("v_futoi_board_minute").select("*").eq("symbol", symbol).order("ts", { ascending: false }).range(0, 0),
+    // the minute view's day first, and nothing else until it is known not to be held
+    const head = await tapeGet<Row>(
+      tapeClient.from("v_futoi_board_minute").select("trading_day").eq("symbol", symbol).order("ts", { ascending: false }).range(0, 0),
     );
-    const now = latest[0];
-    if (now && String(now.trading_day ?? "").slice(0, 10) === day) {
-      const first = await tapeGet<Row>(
-        tapeClient.from("v_futoi_board_minute").select("ts,spot").eq("symbol", symbol)
-          .not("spot", "is", null).order("ts", { ascending: true }).range(0, 0),
-      );
-      return { symbol, mode: "minute", now, openSpot: num(first[0]?.spot) };
+    const td = head[0]?.trading_day;
+    if (td != null && dayOf(td) === day) {
+      const [latest, first] = await Promise.all([
+        tapeGet<Row>(tapeClient.from("v_futoi_board_minute").select("*").eq("symbol", symbol).eq("trading_day", td)
+          .order("ts", { ascending: false }).range(0, 0)),
+        tapeGet<Row>(tapeClient.from("v_futoi_board_minute").select("ts,spot").eq("symbol", symbol).eq("trading_day", td)
+          .not("spot", "is", null).order("ts", { ascending: true }).range(0, 0)),
+      ]);
+      const now = latest[0];
+      if (now) {
+        if (isHeld(symbol, dayOf(now.trading_day))) return { symbol, mode: "held", day: dayOf(now.trading_day) };
+        return { symbol, mode: "minute", now, openSpot: num(first[0]?.spot) };
+      }
     }
     const dayRows = await tapeGet<Row>(
-      tapeClient.from("v_futoi_board_day").select("*").eq("symbol", symbol).eq("trade_date", day).range(0, 0),
+      tapeClient.from("v_futoi_board_day").select(DAY_COLS).eq("symbol", symbol).eq("trade_date", day).range(0, 0),
     );
-    return { symbol, mode: "day", row: dayRows[0] ?? null };
+    const row = dayRows[0] ?? null;
+    if (row && isHeld(symbol, dayOf(row.trade_date))) return { symbol, mode: "held", day: dayOf(row.trade_date) };
+    return { symbol, mode: "day", row };
   } catch (e) {
     const err = e as TapeError;
     if (err.denied || err.status === 404 || PENDING_CODES.includes(err.code)) return { symbol, mode: "pending" };
@@ -125,24 +142,36 @@ function Minute({ r }: { r: Row }) {
   );
 }
 
-const unitFor = (k: string) =>
-  /pct/.test(k) ? " %" : /^d_p|spot|basis|close|settle|price/.test(k) ? " pts" : /contracts|^f\d?(_|$)|^d_f|oi/.test(k) ? " contracts" : "";
+const dateText = (v: unknown) => (typeof v === "string" && v ? v.slice(0, 10) : DASH);
 
-function Day({ row }: { row: Row | null }) {
+function Day({ symbol, row }: { symbol: MSymbol; row: Row | null }) {
   if (!row) return <div className="text-[12px]" style={{ color: "var(--ink-2)" }}>no official figure</div>;
-  const keys = Object.keys(row).filter((k) => k !== "symbol" && k !== "trade_date");
+  const ok = row.day_state === "ok";
+  // the previous session's own price is not shown when that session is reserved
+  const prevHeld = typeof row.prev_date === "string" && isHeld(symbol, row.prev_date);
   return (
     <>
-      <div className="text-[11px]" style={{ color: "var(--ink-2)" }}>official end-of-day figures; the minute view is available for the latest session only</div>
-      <div className="mt-2 grid gap-0.5">
-        {keys.map((k) => {
-          const v = row[k];
-          const text = v == null ? DASH : typeof v === "number"
-            ? (/^d_/.test(k) ? signed : plain)(v, Number.isInteger(v) ? 0 : 2, unitFor(k))
-            : String(v);
-          return <Line key={k} k={k} v={text} color={/^d_f/.test(k) ? oiTone(v) : undefined} />;
-        })}
-      </div>
+      <div className="text-[11px]" style={{ ...mono, color: "var(--ink-2)" }}>official session {ddMon(row.trade_date)}</div>
+      <Group title="Open interest">
+        <Line k="F · total positions" v={plain(row.f_contracts, 0, " contracts")} />
+        <Line k="F1 · near month" v={plain(row.f1_contracts, 0, " contracts")} />
+        <Line k="ΔF from the previous session" v={dayDeltaDisplay(row.day_state, row.d_f)} color={ok ? oiTone(row.d_f) : undefined}
+          sub={ok && num(row.d_f) != null ? `· ${signed(row.d_f_pct, 2, " %")}` : undefined} />
+        <Line k="previous session" v={dateText(row.prev_date)} />
+        <Line k="contracts listed" v={plain(row.n_contracts, 0)} />
+      </Group>
+      <Group title="Class">
+        <Line k="day" v={dayClassDisplay(row.day_class, row.day_state)} />
+      </Group>
+      <Group title="Near month">
+        <Line k="near contract expiry" v={dateText(row.near_expiry)} />
+        <Line k="official close" v={plain(row.near_close, 2, " pts")} />
+        <Line k="same contract, previous close" v={prevHeld ? "held for the expiry study" : plain(row.near_prev_close, 2, " pts")} />
+        <Line k="near price change" v={signed(row.d_p, 2, " pts")} />
+      </Group>
+      <Group title="Roll">
+        <Line k="roll share" v={rollText(row.in_roll_week, row.roll_share)} />
+      </Group>
     </>
   );
 }
@@ -159,7 +188,8 @@ export function FuturesBlocks({ data }: { data: Futures[] | undefined }) {
             {!f ? <div className="h-24 rounded" style={{ background: "var(--s2)" }} />
               : f.mode === "pending" ? <div className="text-[12px]" style={{ color: "var(--ink-2)" }}>futures not readable yet (access pending)</div>
               : f.mode === "error" ? <div className="text-[12px]" style={{ color: "var(--ink-2)" }}>futures request failed · {f.msg}</div>
-              : f.mode === "day" ? <Day row={f.row} />
+              : f.mode === "held" ? <HeldGap day={f.day} />
+              : f.mode === "day" ? <Day symbol={s} row={f.row} />
               : <Minute r={f.now} />}
           </Card>
         );

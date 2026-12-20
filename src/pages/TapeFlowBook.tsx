@@ -6,6 +6,7 @@ import {
 } from "@/lib/tapeLabels";
 import { pinGate, pinSign, pinReadout, type PinGateOut } from "@/lib/tapePin";
 import { newestRun } from "@/lib/newestRun";
+import { isHeld } from "@/lib/reservedDays";
 
 type Row = Record<string, unknown>;
 type Src = { rows: Row[] | null; err: string | null; missing: string[] };
@@ -25,7 +26,13 @@ export function istToday(now: number): string {
   return new Date(now + 330 * MIN).toISOString().slice(0, 10);
 }
 
+// fail-closed: a reserved index-day is never requested
+function assertFree(symbol: string, day: string) {
+  if ((symbol === "NIFTY" || symbol === "SENSEX") && isHeld(symbol, day)) throw new Error("held for the expiry study");
+}
+
 async function getAll(table: string, symbol: string, day: string): Promise<Row[]> {
+  assertFree(symbol, day);
   const out: Row[] = [];
   for (let from = 0; ; from += PAGE) {
     let res;
@@ -50,6 +57,7 @@ function missingCols(rows: Row[], need: string[]): string[] {
 
 // gex_cycle_history has ts (not ts_ist) and no trading_day: filter by IST day bounds.
 async function getAllTs(table: string, symbol: string, day: string): Promise<Row[]> {
+  assertFree(symbol, day);
   const lo = `${day}T00:00:00+05:30`;
   const next = new Date(Date.parse(`${day}T00:00:00Z`) + 24 * 60 * MIN).toISOString().slice(0, 10);
   const hi = `${next}T00:00:00+05:30`;

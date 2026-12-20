@@ -2,6 +2,8 @@ import futoi from "./futoiStates.vectors.json";
 import runs from "./newestRun.vectors.json";
 import { FUTOI_FNS } from "./futoiStates";
 import { newestRun, type RunRow } from "./newestRun";
+import reserved from "./reservedDays.vectors.json";
+import { isHeld } from "./reservedDays";
 
 /** Runs the futures-state vectors and logs `FUTOI STATES <passed> of <total>`. */
 export function runFutoiVectors(): number[] {
@@ -23,5 +25,15 @@ export function runNewestRunVectors(): number[] {
     if (JSON.stringify(kept) !== JSON.stringify(v.expectedKeep)) failed.push(v.id);
   }
   console.info(`NEWEST RUN ${runs.vectors.length - failed.length} of ${runs.vectors.length}`);
+  return failed;
+}
+
+/** Runs the reserved index-day vectors and logs `RESERVED DAYS <passed> of <total>`. */
+export function runReservedDayVectors(): number[] {
+  const failed: number[] = [];
+  for (const v of reserved.vectors) {
+    if (isHeld(v.symbol as "NIFTY" | "SENSEX", v.day) !== v.expected) failed.push(v.id);
+  }
+  console.info(`RESERVED DAYS ${reserved.vectors.length - failed.length} of ${reserved.vectors.length}`);
   return failed;
 }

@@ -6,7 +6,8 @@ import { tapeClient } from "@/lib/tapeClient";
 import { tapeGet, TapeError } from "@/lib/tapeFetch";
 import { newestRun } from "@/lib/newestRun";
 import { wallAt, floor5, ms, type WallRow, type WallSide, type Label } from "@/lib/tapeLabels";
-import { classDisplay, signed, num } from "@/lib/futoiStates";
+import { classDisplay, signed, num, ddMon } from "@/lib/futoiStates";
+import { isHeld } from "@/lib/reservedDays";
 import { Chip, Card, TONE, HATCH, hhmm, grid, n } from "@/pages/TapeFlowBook";
 import type { Futures } from "@/pages/TapeFutures";
 
@@ -20,6 +21,9 @@ type SideNow = { K: number | null; prevK: number | null; hadPrev: boolean; row: 
 
 export type IndexData = {
   symbol: MSymbol;
+  day: string;
+  /** Reserved index-day: nothing was requested and every block shows the named gap. */
+  held: boolean;
   /** "live" when tape_live_wall has rows for the day, else the final-table replay path. */
   source: "live" | "final";
   T: number | null; // current mark on the 5-minute grid
@@ -38,7 +42,8 @@ const CYCLE_COLS = "ts_ist,expiry,strike,leg,buy_5,sell_5,balance_5,resting_imb,
 const RUN_COLS = ",as_of,live_run_id";
 
 /** One day-and-symbol GET; if the named columns are refused, reads the whole row instead. */
-async function getDay(table: string, cols: string, symbol: string, day: string, more: (q: any) => any): Promise<Row[]> {
+async function getDay(table: string, cols: string, symbol: MSymbol, day: string, more: (q: any) => any): Promise<Row[]> {
+  if (isHeld(symbol, day)) throw new TapeError(HELD_TEXT, null, false); // fail-closed: never request a reserved index-day
   const q = (c: string) => more(tapeClient.from(table).select(c).eq("symbol", symbol).eq("trading_day", day));
   try {
     return await tapeGet<Row>(q(cols));
@@ -50,7 +55,16 @@ async function getDay(table: string, cols: string, symbol: string, day: string, 
 
 const byTs = (q: any) => q.order("ts_ist", { ascending: true }).range(0, 1999);
 
+const noSide = (): SideNow => ({ K: null, prevK: null, hadPrev: false, row: null, build: null });
+
 async function loadIndex(symbol: MSymbol, day: string): Promise<IndexData> {
+  if (isHeld(symbol, day)) {
+    return {
+      symbol, day, held: true, source: "final", T: null, newestTs: null,
+      labels: { CALL: new Map(), PUT: new Map() }, labelErr: null,
+      sides: { CALL: noSide(), PUT: noSide() }, rows: 0,
+    };
+  }
   const [liveWalls, lab] = await Promise.all([
     getDay("tape_live_wall", WALL_COLS + RUN_COLS, symbol, day, byTs),
     getDay("tape_live_label", "*", symbol, day, byTs).then(
@@ -112,7 +126,21 @@ async function loadIndex(symbol: MSymbol, day: string): Promise<IndexData> {
       sides[s].build = win.length ? win.reduce((sum, r) => sum + (num(r.oi_delta_5) ?? 0), 0) : null;
     }
   }
-  return { symbol, source, T, newestTs, labels, labelErr: lab.err, sides, rows };
+  return { symbol, day, held: false, source, T, newestTs, labels, labelErr: lab.err, sides, rows };
+}
+
+export const HELD_TEXT = "held for the expiry study";
+
+/** The named gap for a reserved index-day: neutral, hatched, the date and nothing else. */
+export function HeldGap({ day, compact }: { day: string; compact?: boolean }) {
+  return (
+    <div className={`rounded-md ${compact ? "px-2 py-1" : "px-3 py-4"} text-[12px]`}
+      style={{ background: HATCH, border: "1px solid var(--line-2)" }}>
+      <span className="rounded px-1.5 py-0.5" style={{ background: "var(--s1)", color: "var(--ink-2)" }}>
+        {HELD_TEXT} <span style={{ ...mono, color: "var(--ink-3)" }}>· {ddMon(day)}</span>
+      </span>
+    </div>
+  );
 }
 
 /** Both indices in parallel. Polls every 30 s only when the selected day is today. */
@@ -154,6 +182,14 @@ function LabelNow({ d, side }: { d: IndexData; side: WallSide }) {
 
 export function Freshness({ d, isToday, now }: { d: IndexData; isToday: boolean; now: number }) {
   const live = isToday && d.newestTs != null && now - d.newestTs <= 7 * MIN;
+  if (d.held) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[11px]">
+        <span className="font-semibold tracking-[0.08em]" style={{ color: "var(--ink-2)" }}>{d.symbol}</span>
+        <span className="rounded px-2 py-0.5" style={{ background: HATCH, border: "1px solid var(--line-2)", color: "var(--ink-2)" }}>{HELD_TEXT}</span>
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px]">
       <span className="font-semibold tracking-[0.08em]" style={{ color: "var(--ink-2)" }}>{d.symbol}</span>
@@ -168,6 +204,7 @@ export function Freshness({ d, isToday, now }: { d: IndexData; isToday: boolean;
 
 function futuresCell(f: Futures | undefined): string {
   if (!f) return "loading";
+  if (f.mode === "held") return HELD_TEXT;
   if (f.mode === "pending") return "futures not readable yet (access pending)";
   if (f.mode === "error") return "futures request failed";
   if (f.mode === "day") return f.row ? "official end-of-day figures only" : "no official figure";
@@ -196,6 +233,14 @@ export function SideBySide({ data, futures }: { data: IndexData[]; futures: Futu
         <tbody>
           {data.map((d, i) => {
             const f = futures?.find((x) => x.symbol === d.symbol);
+            if (d.held) {
+              return (
+                <tr key={d.symbol} style={{ borderTop: i ? "1px solid var(--line)" : undefined }}>
+                  <td className={`${td} text-[13px] font-bold tracking-[0.08em]`} style={{ color: "var(--ink-1)" }}>{d.symbol}</td>
+                  <td className={td} colSpan={5}><HeldGap day={d.day} compact /></td>
+                </tr>
+              );
+            }
             return (
               <tr key={d.symbol} style={{ borderTop: i ? "1px solid var(--line)" : undefined }}>
                 <td className={`${td} text-[13px] font-bold tracking-[0.08em]`} style={{ color: "var(--ink-1)" }}>{d.symbol}</td>
@@ -274,9 +319,10 @@ export function TapeAtWalls({ data, day }: { data: IndexData[]; day: string }) {
           <div className="mb-1.5 flex flex-wrap items-baseline gap-2">
             <span className="text-[13px] font-bold tracking-[0.08em]" style={{ color: "var(--ink-1)" }}>{d.symbol}</span>
             <span className="text-[11px]" style={{ ...mono, color: "var(--ink-3)" }}>
-              {d.T == null ? "no cycle on record" : `mark ${hhmm(d.T)} IST`}{d.source === "final" && d.T != null ? " · final-table replay" : ""}
+              {d.held ? "" : d.T == null ? "no cycle on record" : `mark ${hhmm(d.T)} IST`}{d.source === "final" && d.T != null ? " · final-table replay" : ""}
             </span>
           </div>
+          {d.held ? <HeldGap day={d.day} /> : <>
           <div className="grid gap-2 sm:grid-cols-2">
             {SIDES.map((s) => <WallNow key={s} d={d} side={s} />)}
           </div>
@@ -285,6 +331,7 @@ export function TapeAtWalls({ data, day }: { data: IndexData[]; day: string }) {
             {SIDES.map((s) => <DayStrip key={s} d={d} side={s} cells={cells} />)}
             {d.labelErr && <div className="text-[11px]" style={{ color: "var(--ink-3)" }}>labels unavailable · {d.labelErr}</div>}
           </div>
+          </>}
         </div>
       ))}
     </div>

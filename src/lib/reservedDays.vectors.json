@@ -1,0 +1,12 @@
+{"note":"Reserved index-day vectors: isHeld(symbol, day) must equal expected.","schema":"tape_reserved_days_vectors_v1","vectors":[
+{"id":1,"symbol":"NIFTY","day":"2026-12-02","expected":false,"name":"free"},
+{"id":2,"symbol":"NIFTY","day":"2026-12-11","expected":true,"name":"held"},
+{"id":3,"symbol":"SENSEX","day":"2026-12-11","expected":false,"name":"free"},
+{"id":4,"symbol":"SENSEX","day":"2026-12-18","expected":false,"name":"free"},
+{"id":5,"symbol":"NIFTY","day":"2026-12-18","expected":true,"name":"held"},
+{"id":6,"symbol":"SENSEX","day":"2026-12-21","expected":true,"name":"not yet confirmed"},
+{"id":7,"symbol":"NIFTY","day":"2026-11-26","expected":false,"name":"before the window"},
+{"id":8,"symbol":"SENSEX","day":"2027-01-29","expected":true,"name":"last day of the window, not free"},
+{"id":9,"symbol":"NIFTY","day":"2027-02-01","expected":false,"name":"after the window"},
+{"id":10,"symbol":"SENSEX","day":"2026-11-27","expected":false,"name":"free"}
+]}

@@ -11,3 +11,4 @@
 - [x] S109-H1A: expiry-status display safeguards, DTE-0 corridor labels and staging-only checks
 - [x] S109-H1B: window-kind corridor displays, pin ranking suppression, sentence wording and staging-only checks
 - [x] /tape operator view: side-by-side row, tape at the walls, futures blocks, collapsed Details, newest-run rule
+- [x] /tape prompt 2: reserved index-days held fail-closed in every block; end-of-day futures fields named

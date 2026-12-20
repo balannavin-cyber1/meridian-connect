@@ -100,9 +100,37 @@ export function rawDeltaNote(directionHeld: unknown): string {
   return directionHeld === true ? "held — provisional" : "";
 }
 
+/** End-of-day `day_state`: null means "show the figures". */
+export function dayStateText(state: unknown): string | null {
+  if (state === "ok") return null;
+  if (state === "no_previous") return "no previous day";
+  if (state === "expiry_settled") return "after expiry; not comparable";
+  return DASH;
+}
+
+/** End-of-day ΔF from the previous session: a figure only when `day_state` is ok. */
+export function dayDeltaDisplay(state: unknown, dF: unknown): string {
+  return dayStateText(state) ?? signed(dF, 0, " contracts");
+}
+
+/** End-of-day class: the minute wording; with no class, the `day_state` text. */
+export function dayClassDisplay(cls: unknown, state: unknown): string {
+  return cls == null ? (dayStateText(state) ?? DASH) : classText(cls);
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-12-11" → "11 Dec"; anything else → "–". */
+export function ddMon(date: unknown): string {
+  const m = typeof date === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(date) : null;
+  const mon = m ? MONTHS[Number(m[2]) - 1] : undefined;
+  return m && mon ? `${m[3]} ${mon}` : DASH;
+}
+
 export const FUTOI_FNS: Record<string, (...a: unknown[]) => unknown> = {
   plain: (v, d, u) => plain(v, d as number, u as string),
   signed: (v, d, u) => signed(v, d as number, u as string),
   pctOf, classText, classStateText, classDisplay, prevOfficialText,
   basisDisplay, rollText, srcText, nowLabel, closedContractText, rawDeltaNote,
+  dayStateText, dayDeltaDisplay, dayClassDisplay, ddMon,
 };

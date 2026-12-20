@@ -43,5 +43,19 @@
 {"id":42,"fn":"plain","args":[0,0," contracts"],"expected":"0 contracts"},
 {"id":43,"fn":"pctOf","args":[50,2000],"expected":2.5},
 {"id":44,"fn":"pctOf","args":[null,2000],"expected":null},
-{"id":45,"fn":"pctOf","args":[50,null],"expected":null}
+{"id":45,"fn":"pctOf","args":[50,null],"expected":null},
+{"id":46,"fn":"dayStateText","args":["ok"],"expected":null},
+{"id":47,"fn":"dayStateText","args":["no_previous"],"expected":"no previous day"},
+{"id":48,"fn":"dayStateText","args":["expiry_settled"],"expected":"after expiry; not comparable"},
+{"id":49,"fn":"dayDeltaDisplay","args":["ok",1250],"expected":"+1,250 contracts"},
+{"id":50,"fn":"dayDeltaDisplay","args":["ok",-1250],"expected":"−1,250 contracts"},
+{"id":51,"fn":"dayDeltaDisplay","args":["ok",null],"expected":"–"},
+{"id":52,"fn":"dayDeltaDisplay","args":["no_previous",1250],"expected":"no previous day"},
+{"id":53,"fn":"dayDeltaDisplay","args":["expiry_settled",1250],"expected":"after expiry; not comparable"},
+{"id":54,"fn":"dayClassDisplay","args":["long_unwinding","ok"],"expected":"Long unwinding (price ↓, OI ↓)"},
+{"id":55,"fn":"dayClassDisplay","args":[null,"no_previous"],"expected":"no previous day"},
+{"id":56,"fn":"dayClassDisplay","args":[null,"expiry_settled"],"expected":"after expiry; not comparable"},
+{"id":57,"fn":"dayClassDisplay","args":[null,"ok"],"expected":"–"},
+{"id":58,"fn":"ddMon","args":["2026-12-11"],"expected":"11 Dec"},
+{"id":59,"fn":"ddMon","args":[null],"expected":"–"}
 ]}

@@ -3,10 +3,11 @@ import { tapeClient } from "@/lib/tapeClient";
 import { TapeError, checkResponse, asTapeError } from "@/lib/tapeFetch";
 import { newestRun } from "@/lib/newestRun";
 import FlowVsBook, { istToday } from "@/pages/TapeFlowBook";
-import { useTapeTop, SideBySide, TapeAtWalls, Freshness, LabelLegend } from "@/pages/TapeOperator";
+import { useTapeTop, SideBySide, TapeAtWalls, Freshness, LabelLegend, HeldGap, HELD_TEXT } from "@/pages/TapeOperator";
+import { isHeld } from "@/lib/reservedDays";
 import { useFutures, FuturesBlocks } from "@/pages/TapeFutures";
 import { runLabelVectors, runPinVectors } from "@/lib/tapeLabels.selfcheck";
-import { runFutoiVectors, runNewestRunVectors } from "@/lib/tapeOperator.selfcheck";
+import { runFutoiVectors, runNewestRunVectors, runReservedDayVectors } from "@/lib/tapeOperator.selfcheck";
 
 if (import.meta.env.DEV) {
   runLabelVectors(true);
@@ -14,6 +15,7 @@ if (import.meta.env.DEV) {
 }
 runFutoiVectors();
 runNewestRunVectors();
+runReservedDayVectors();
 
 type MSymbol = "NIFTY" | "SENSEX";
 
@@ -76,6 +78,7 @@ const CYCLE_COLS =
 const PAGE = 1000;
 
 async function fetchAll<T>(table: string, columns: string, symbol: MSymbol, day: string): Promise<T[]> {
+  if (isHeld(symbol, day)) throw new TapeError(HELD_TEXT, null, false); // fail-closed
   const out: T[] = [];
   let from = 0;
   for (;;) {
@@ -100,6 +103,7 @@ async function fetchAll<T>(table: string, columns: string, symbol: MSymbol, day:
 }
 
 async function fetchReport(symbol: MSymbol, day: string): Promise<DailyReport | null> {
+  if (isHeld(symbol, day)) throw new TapeError(HELD_TEXT, null, false); // fail-closed
   try {
     const res = await tapeClient
       .from("tape_daily_report")
@@ -568,10 +572,12 @@ function Details({ day, now, liveBySymbol, onDenied }: {
   const [events, setEvents] = useState<TapeEvent[] | null>(null);
   const [cycles, setCycles] = useState<StrikeCycle[] | null>(null);
   const [secErr, setSecErr] = useState<{ report?: TapeError; events?: TapeError; cycles?: TapeError }>({});
+  const held = isHeld(symbol, day);
 
   useEffect(() => {
     let dead = false;
     setReport(null); setEvents(null); setCycles(null); setSecErr({});
+    if (held) return; // reserved index-day: request nothing
     const onErr = (key: "report" | "events" | "cycles") => (e: TapeError) => {
       if (dead) return;
       if (e.denied) onDenied();
@@ -603,6 +609,7 @@ function Details({ day, now, liveBySymbol, onDenied }: {
         ))}
       </div>
 
+      {held ? <HeldGap day={day} /> : <>
       <section className="mb-6">
         <SectionTitle>Flow vs book · PIN · {useLive ? "live tables" : "replay"}</SectionTitle>
         <FlowVsBook symbol={symbol} day={day} now={now} useLive={useLive} />
@@ -627,6 +634,7 @@ function Details({ day, now, liveBySymbol, onDenied }: {
         <SectionTitle>Strike-cycle balance</SectionTitle>
         {secErr.cycles ? <InlineError err={secErr.cycles} /> : cycles == null ? <Skeleton h={220} /> : <StrikeBalance rows={cycles} />}
       </section>
+      </>}
     </div>
   );
 }
